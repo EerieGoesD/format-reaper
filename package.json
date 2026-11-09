@@ -1,6 +1,6 @@
 {
   "name": "format-reaper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Image and video format converter powered by FFmpeg",
   "author": "EERIE",
   "scripts": {

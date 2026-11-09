@@ -1,95 +1,103 @@
-<#
-  build-msix.ps1 - Build the Microsoft Store MSIX for Format Reaper.
-
-  Produces an UNSIGNED .msix with the real Partner Center identity baked in.
-  Do NOT sign it for Store upload - Microsoft re-signs Store packages.
-  (Signing is only needed for the local sideload test, see -SideloadTest.)
-
-  Usage:
-    pwsh scripts/build-msix.ps1                # build Store msix
-    pwsh scripts/build-msix.ps1 -SkipBuild     # reuse existing release exe
-    pwsh scripts/build-msix.ps1 -SideloadTest  # also build a signed test copy
-
-  After build, upload msix/FormatReaper_<ver>_x64.msix to Partner Center.
-#>
 param(
-  [switch]$SkipBuild,
-  [switch]$SideloadTest
+  # Partner Center > Product management > Product identity.
+  [string]$IdentityName = "20715EerieGoesD.FormatReaper",
+  [string]$Publisher = "CN=A2A89A47-0B2B-4C32-B85C-9753888A9FFC",
+  [string]$Version = "1.0.1.0",
+  [ValidateSet("x64", "x86", "arm64")]
+  [string]$Architecture = "x64"
 )
+
 $ErrorActionPreference = "Stop"
 
-$repo     = Split-Path -Parent $PSScriptRoot
-$msixDir  = Join-Path $repo "msix"
-$stage    = Join-Path $msixDir "package"
-$assets   = Join-Path $stage "Assets"
-$iconsDir = Join-Path $repo "src-tauri\icons"
-$relExe   = Join-Path $repo "src-tauri\target\release\format-reaper.exe"
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Root = Split-Path -Parent $ScriptDir
 
-# Version comes from the canonical manifest (keep it the single source of truth).
-[xml]$mf = Get-Content (Join-Path $msixDir "AppxManifest.xml")
-$version = $mf.Package.Identity.Version
-$outMsix = Join-Path $msixDir "FormatReaper_${version}_x64.msix"
+# makeappx/makepri are host tools (makepri has no ARM build), so always look
+# them up under x64 whatever we are packaging for.
+$ToolArch = "x64"
 
-# Locate the latest Windows SDK bin (makeappx / signtool).
-$sdkRoot = "C:\Program Files (x86)\Windows Kits\10\bin"
-$sdkVer  = Get-ChildItem $sdkRoot -Directory | Where-Object { $_.Name -match '^10\.' } |
-           Sort-Object Name -Descending | Select-Object -First 1
-$makeappx = Join-Path $sdkRoot "$($sdkVer.Name)\x64\makeappx.exe"
-$signtool = Join-Path $sdkRoot "$($sdkVer.Name)\x64\signtool.exe"
-
-if (-not $SkipBuild) {
-  Write-Host "==> Building release exe (npx tauri build)..."
-  Push-Location $repo
-  npx tauri build
-  if ($LASTEXITCODE -ne 0) { Pop-Location; throw "tauri build failed" }
-  Pop-Location
+# A cross-compiled build lands in target\<rust-target>\release, not target\release.
+$RustTarget = switch ($Architecture) {
+  "arm64" { "aarch64-pc-windows-msvc" }
+  "x86"   { "i686-pc-windows-msvc" }
+  default { "" }
 }
-if (-not (Test-Path $relExe)) { throw "Release exe not found at $relExe" }
-
-Write-Host "==> Staging package layout..."
-Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force $assets | Out-Null
-Copy-Item $relExe (Join-Path $stage "format-reaper.exe") -Force
-Copy-Item (Join-Path $msixDir "AppxManifest.xml") (Join-Path $stage "AppxManifest.xml") -Force
-foreach ($logo in @("Square30x30Logo","Square44x44Logo","Square71x71Logo","Square89x89Logo",
-                    "Square107x107Logo","Square142x142Logo","Square150x150Logo",
-                    "Square284x284Logo","Square310x310Logo","StoreLogo")) {
-  Copy-Item (Join-Path $iconsDir "$logo.png") $assets -Force
+$ReleaseDir = if ($RustTarget) {
+  Join-Path $Root "src-tauri\target\$RustTarget\release"
+} else {
+  Join-Path $Root "src-tauri\target\release"
 }
+$Template = Join-Path $Root "packaging\msix\AppxManifest.xml.template"
+$AssetsSrc = Join-Path $Root "packaging\msix\assets"
+$DistRoot = Join-Path $Root "msix-dist"
+$LayoutDir = Join-Path $DistRoot "layout"
+$AssetsDir = Join-Path $LayoutDir "Assets"
+$PackagePath = Join-Path $DistRoot "FormatReaper_$($Version)_$($Architecture).msix"
 
-Write-Host "==> Packing Store MSIX (unsigned)..."
-& $makeappx pack /d $stage /p $outMsix /o
-if ($LASTEXITCODE -ne 0) { throw "makeappx failed" }
-Write-Host "==> Store package ready (UNSIGNED, upload as-is):"
-Write-Host "    $outMsix"
-
-if ($SideloadTest) {
-  Write-Host "==> Building signed sideload-test copy..."
-  $testStage = Join-Path $msixDir "package-test"
-  Remove-Item -Recurse -Force $testStage -ErrorAction SilentlyContinue
-  Copy-Item -Recurse $stage $testStage
-  $testManifest = Join-Path $testStage "AppxManifest.xml"
-  (Get-Content $testManifest -Raw) -replace 'Publisher="CN=[^"]+"', 'Publisher="CN=EERIE-FormatReaper-Dev"' |
-    Set-Content $testManifest -Encoding UTF8
-  $testMsix = Join-Path $msixDir "FormatReaper_TEST.msix"
-  & $makeappx pack /d $testStage /p $testMsix /o
-  if ($LASTEXITCODE -ne 0) { throw "test makeappx failed" }
-
-  $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq 'CN=EERIE-FormatReaper-Dev' } | Select-Object -First 1
-  if (-not $cert) {
-    $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=EERIE-FormatReaper-Dev" `
-      -KeyUsage DigitalSignature -FriendlyName "Format Reaper Dev" `
-      -CertStoreLocation "Cert:\CurrentUser\My" `
-      -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3","2.5.29.19={text}")
+function Find-WindowsKitTool {
+  param([string]$ToolName)
+  $kitsRoot = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+  if (-not (Test-Path $kitsRoot)) {
+    throw "Windows Kits folder not found. Install the Windows SDK (MSIX packaging tools)."
   }
-  $pfx = Join-Path $msixDir "frdev.pfx"
-  $cer = Join-Path $msixDir "frdev.cer"
-  $pw  = ConvertTo-SecureString -String "frdev123" -Force -AsPlainText
-  Export-PfxCertificate -Cert "Cert:\CurrentUser\My\$($cert.Thumbprint)" -FilePath $pfx -Password $pw | Out-Null
-  Export-Certificate -Cert $cert -FilePath $cer -Force | Out-Null
-  & $signtool sign /fd SHA256 /a /f $pfx /p "frdev123" $testMsix
-  Write-Host "==> Signed test package: $testMsix"
-  Write-Host "    To install (run elevated):"
-  Write-Host "    Import-Certificate -FilePath '$cer' -CertStoreLocation Cert:\LocalMachine\TrustedPeople"
-  Write-Host "    Add-AppxPackage '$testMsix'"
+  $versions = Get-ChildItem -LiteralPath $kitsRoot -Directory | Sort-Object Name -Descending
+  foreach ($version in $versions) {
+    $candidate = Join-Path $version.FullName "$ToolArch\$ToolName"
+    if (Test-Path $candidate) { return $candidate }
+  }
+  throw "$ToolName not found under $kitsRoot"
 }
+
+# Build the self-contained exe if it isn't there yet. Delete a stale exe before
+# a real build, or this packages last week's app.
+$ExeName = "format-reaper.exe"
+$ReleaseExe = Join-Path $ReleaseDir $ExeName
+if (-not (Test-Path $ReleaseExe)) {
+  Push-Location $Root
+  try {
+    if ($RustTarget) { npx tauri build --no-bundle --target $RustTarget }
+    else { npx tauri build --no-bundle }
+  } finally { Pop-Location }
+}
+if (-not (Test-Path $ReleaseExe)) {
+  $exe = Get-ChildItem -LiteralPath $ReleaseDir -Filter *.exe -File |
+    Where-Object { $_.Name -notlike "*setup*" } | Select-Object -First 1
+  if (-not $exe) { throw "No release exe found in $ReleaseDir" }
+  $ExeName = $exe.Name
+  $ReleaseExe = $exe.FullName
+}
+
+# Stage the package layout: exe + Assets + manifest.
+if (Test-Path $LayoutDir) { Remove-Item -LiteralPath $LayoutDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $AssetsDir | Out-Null
+Copy-Item -LiteralPath $ReleaseExe -Destination (Join-Path $LayoutDir $ExeName) -Force
+Copy-Item -Path (Join-Path $AssetsSrc "*.png") -Destination $AssetsDir -Force
+
+$manifest = Get-Content -Raw -LiteralPath $Template
+$manifest = $manifest.Replace("{{IDENTITY_NAME}}", $IdentityName)
+$manifest = $manifest.Replace("{{PUBLISHER}}", $Publisher)
+$manifest = $manifest.Replace("{{VERSION}}", $Version)
+$manifest = $manifest.Replace("{{ARCHITECTURE}}", $Architecture)
+$manifest = $manifest.Replace("{{EXE_NAME}}", $ExeName)
+Set-Content -LiteralPath (Join-Path $LayoutDir "AppxManifest.xml") -Value $manifest -Encoding UTF8
+
+# The target-based "unplated" taskbar icons are qualified resource names, so the
+# package needs a resource index or Windows ignores them and plates the icon.
+# The config file is written outside the layout so it never ends up packaged.
+$makePri = Find-WindowsKitTool "makepri.exe"
+$PriConfig = Join-Path $DistRoot "priconfig.xml"
+if (Test-Path $PriConfig) { Remove-Item -LiteralPath $PriConfig -Force }
+& $makePri createconfig /cf $PriConfig /dq en-US /o
+if ($LASTEXITCODE -ne 0) { throw "makepri createconfig failed with exit code $LASTEXITCODE" }
+& $makePri new /pr $LayoutDir /cf $PriConfig /of (Join-Path $LayoutDir "resources.pri") /o
+if ($LASTEXITCODE -ne 0) { throw "makepri new failed with exit code $LASTEXITCODE" }
+Remove-Item -LiteralPath $PriConfig -Force -ErrorAction SilentlyContinue
+if (-not (Test-Path (Join-Path $LayoutDir "resources.pri"))) { throw "resources.pri was not written into the layout" }
+
+# Pack (unsigned; the Microsoft Store re-signs on submission).
+New-Item -ItemType Directory -Force -Path $DistRoot | Out-Null
+$makeAppx = Find-WindowsKitTool "makeappx.exe"
+& $makeAppx pack /d $LayoutDir /p $PackagePath /o /v
+if ($LASTEXITCODE -ne 0) { throw "makeappx failed with exit code $LASTEXITCODE" }
+
+Write-Host "MSIX created: $PackagePath"

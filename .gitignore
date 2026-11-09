@@ -16,3 +16,8 @@ msix/package-test/
 msix/*.msix
 msix/*.pfx
 msix/*.cer
+
+# MSIX bundle build output
+msix-dist/
+*.msix
+*.msixbundle
