@@ -410,6 +410,7 @@ document.querySelectorAll('.nav-item').forEach(item => {
 $('#linkEerie').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://eeriegoesd.com'); });
 $('#linkCoffee').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://buymeacoffee.com/eeriegoesd'); });
 $('#linkIssue').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://github.com/EerieGoesD/format-reaper/issues/new?template=bug-report.md'); });
+$('#linkFfmpegSource').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://eeriegoesd.com/ffmpeg/'); });
 $('#linkFeedback').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://github.com/EerieGoesD/format-reaper/issues/new?template=suggest-feature.md'); });
 
 async function openUrl(url) {

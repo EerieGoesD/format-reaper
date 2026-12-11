@@ -280,6 +280,8 @@ pub async fn generate_preview_video(
     } else {
         "libx264"
     };
+    let venc_owned = crate::converter::usable_encoder(venc);
+    let venc = venc_owned.as_str();
 
     let mut cmd = Command::new("ffmpeg");
     cmd.args([

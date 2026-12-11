@@ -21,3 +21,5 @@ msix/*.cer
 msix-dist/
 *.msix
 *.msixbundle
+# FFmpeg binaries for the Store package (scripts/fetch-ffmpeg.ps1)
+vendor/ffmpeg/

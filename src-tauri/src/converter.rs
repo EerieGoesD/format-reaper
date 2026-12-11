@@ -571,7 +571,7 @@ pub(crate) fn build_ffmpeg_args(input: &str, output: &str, opt: &ConversionOptio
         .clone()
         .unwrap_or_else(|| audio_codec_for_container(&opt.container).to_string());
 
-    let vcodec_final = swap_hw_encoder(&vcodec, opt.hw_accel.as_deref());
+    let vcodec_final = usable_encoder(&swap_hw_encoder(&vcodec, opt.hw_accel.as_deref()));
 
     if vcodec == "copy" {
         args.push("-c:v".into());
@@ -581,7 +581,7 @@ pub(crate) fn build_ffmpeg_args(input: &str, output: &str, opt: &ConversionOptio
         args.push(vcodec_final.clone());
 
         if let Some(preset) = &opt.preset {
-            if !preset.is_empty() && !is_hw_encoder(&vcodec_final) {
+            if !preset.is_empty() && !is_hw_encoder(&vcodec_final) && vcodec_final != "h264_mf" {
                 args.push("-preset".into());
                 args.push(preset.clone());
             } else if is_hw_encoder(&vcodec_final) {
@@ -612,6 +612,17 @@ pub(crate) fn build_ffmpeg_args(input: &str, output: &str, opt: &ConversionOptio
             } else if vcodec_final.contains("nvenc") {
                 args.push("-tune".into());
                 args.push("lossless".into());
+            }
+        } else if vcodec_final == "h264_mf" && opt.video_bitrate_kbps.unwrap_or(0) == 0 {
+            // Windows' own H.264 encoder has no CRF; its quality mode (0-100)
+            // is matched to x264's CRF by SSIM on a test clip: CRF 18 ~ 90,
+            // 23 ~ 75, 28 ~ 60.
+            if let Some(crf) = opt.crf {
+                let q = (75.0 - (crf as f64 - 23.0) * 3.0).round().clamp(1.0, 100.0) as u32;
+                args.push("-rate_control".into());
+                args.push("quality".into());
+                args.push("-quality".into());
+                args.push(q.to_string());
             }
         } else if let Some(br) = opt.video_bitrate_kbps {
             if br > 0 {
@@ -811,6 +822,49 @@ pub(crate) fn uses_hw_encoder(opt: &ConversionOptions) -> bool {
         return false;
     }
     is_hw_encoder(&swap_hw_encoder(&vcodec, opt.hw_accel.as_deref()))
+}
+
+/// The FFmpeg that ships with the app is the LGPL build, which has no x264 or
+/// x265. When the encoder asked for is missing, Windows' own H.264 encoder
+/// (h264_mf) takes its place, then OpenH264. H.264 plays on every iPhone too.
+pub(crate) fn usable_encoder(name: &str) -> String {
+    if (name == "libx264" || name == "libx265") && !has_encoder_sync(name) {
+        for alt in ["h264_mf", "libopenh264"] {
+            if has_encoder_sync(alt) {
+                return alt.to_string();
+            }
+        }
+    }
+    name.to_string()
+}
+
+static ENCODERS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Whether the FFmpeg in use has this encoder. The list is read once, and only
+/// kept once FFmpeg answered, so installing it later still counts.
+pub(crate) fn has_encoder_sync(name: &str) -> bool {
+    let mut guard = ENCODERS.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        let mut cmd = std::process::Command::new("ffmpeg");
+        cmd.args(["-hide_banner", "-encoders"]);
+        cmd.stdin(std::process::Stdio::null());
+        cmd.stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        if let Ok(out) = cmd.output() {
+            let text = String::from_utf8_lossy(&out.stdout).to_string();
+            if !text.trim().is_empty() {
+                *guard = Some(text);
+            }
+        }
+    }
+    guard
+        .as_deref()
+        .map(|t| t.lines().any(|l| l.split_whitespace().nth(1) == Some(name)))
+        .unwrap_or(false)
 }
 
 fn is_hw_encoder(name: &str) -> bool {

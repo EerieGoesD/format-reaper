@@ -2,7 +2,7 @@ param(
   # Partner Center > Product management > Product identity.
   [string]$IdentityName = "20715EerieGoesD.FormatReaper",
   [string]$Publisher = "CN=A2A89A47-0B2B-4C32-B85C-9753888A9FFC",
-  [string]$Version = "1.0.1.0",
+  [string]$Version = "1.0.2.0",
   [ValidateSet("x64", "x86", "arm64")]
   [string]$Architecture = "x64"
 )
@@ -72,6 +72,15 @@ if (Test-Path $LayoutDir) { Remove-Item -LiteralPath $LayoutDir -Recurse -Force 
 New-Item -ItemType Directory -Force -Path $AssetsDir | Out-Null
 Copy-Item -LiteralPath $ReleaseExe -Destination (Join-Path $LayoutDir $ExeName) -Force
 Copy-Item -Path (Join-Path $AssetsSrc "*.png") -Destination $AssetsDir -Force
+
+# FFmpeg ships inside the app, in an "ffmpeg" folder next to the exe (the app
+# puts it first on PATH at start). LGPL build, fetched by fetch-ffmpeg.ps1.
+$FfmpegSrc = Join-Path $Root "vendor\ffmpeg\$Architecture"
+if (-not (Test-Path (Join-Path $FfmpegSrc "ffmpeg.exe"))) { & (Join-Path $ScriptDir "fetch-ffmpeg.ps1") }
+if (-not (Test-Path (Join-Path $FfmpegSrc "ffmpeg.exe"))) { throw "FFmpeg for $Architecture missing in $FfmpegSrc" }
+$FfmpegDst = Join-Path $LayoutDir "ffmpeg"
+New-Item -ItemType Directory -Force -Path $FfmpegDst | Out-Null
+Copy-Item -Path (Join-Path $FfmpegSrc "*") -Destination $FfmpegDst -Force
 
 $manifest = Get-Content -Raw -LiteralPath $Template
 $manifest = $manifest.Replace("{{IDENTITY_NAME}}", $IdentityName)

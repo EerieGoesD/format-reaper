@@ -1,6 +1,6 @@
 [package]
 name = "format-reaper"
-version = "1.0.1"
+version = "1.0.2"
 description = "Image and video format converter powered by FFmpeg"
 authors = ["EERIE"]
 edition = "2021"

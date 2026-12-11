@@ -2,7 +2,7 @@ param(
   # Partner Center > Product management > Product identity.
   [string]$IdentityName = "20715EerieGoesD.FormatReaper",
   [string]$Publisher = "CN=A2A89A47-0B2B-4C32-B85C-9753888A9FFC",
-  [string]$Version = "1.0.1.0",
+  [string]$Version = "1.0.2.0",
   [string[]]$Architectures = @("x64", "arm64")
 )
 
