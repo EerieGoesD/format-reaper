@@ -48,17 +48,18 @@ function Find-WindowsKitTool {
   throw "$ToolName not found under $kitsRoot"
 }
 
-# Build the self-contained exe if it isn't there yet. Delete a stale exe before
-# a real build, or this packages last week's app.
+# Always build, so a stale exe is never packaged. The page (src/) is baked into
+# the exe, and a change to it alone does not make Rust rebuild, so lib.rs is
+# touched first.
 $ExeName = "format-reaper.exe"
 $ReleaseExe = Join-Path $ReleaseDir $ExeName
-if (-not (Test-Path $ReleaseExe)) {
-  Push-Location $Root
-  try {
-    if ($RustTarget) { npx tauri build --no-bundle --target $RustTarget }
-    else { npx tauri build --no-bundle }
-  } finally { Pop-Location }
-}
+(Get-Item (Join-Path $Root "src-tauri\src\lib.rs")).LastWriteTime = Get-Date
+Push-Location $Root
+try {
+  if ($RustTarget) { npx tauri build --no-bundle --target $RustTarget }
+  else { npx tauri build --no-bundle }
+  if ($LASTEXITCODE -ne 0) { throw "tauri build failed with exit code $LASTEXITCODE" }
+} finally { Pop-Location }
 if (-not (Test-Path $ReleaseExe)) {
   $exe = Get-ChildItem -LiteralPath $ReleaseDir -Filter *.exe -File |
     Where-Object { $_.Name -notlike "*setup*" } | Select-Object -First 1
