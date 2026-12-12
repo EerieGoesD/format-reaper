@@ -9,17 +9,22 @@
   if (!IS_ANDROID) return;
   const byId = (id) => document.getElementById(id);
   const APP_NAME = 'Format Reaper';
+  // The AppGallery build (FORMATREAPER_STORE=huawei): licensing.rs's
+  // huawei::init sets this before the page runs. 7 days and AppGallery's
+  // names instead of Google Play's.
+  const isHuawei = window.__FR_STORE__ === 'huawei';
+  const STORE = isHuawei ? 'AppGallery' : 'Google Play';
   // MUST match TRIAL_MS in licensing.rs.
-  const TRIAL_DAYS = 15;
+  const TRIAL_DAYS = isHuawei ? 7 : 15;
   const DAY_MS = 86400000;
   const STOPS = 'converting your files';
   // The same strings are in licensing.rs; keep them identical.
-  const STORE_UNREACHABLE = "Can't connect to Google Play. Check your internet connection and try again.";
-  const NOT_STORE_BUILD = 'Purchases only work in the Google Play version of Format Reaper.';
+  const STORE_UNREACHABLE = "Can't connect to " + STORE + '. Check your internet connection and try again.';
+  const NOT_STORE_BUILD = 'Purchases only work in the ' + STORE + ' version of Format Reaper.';
   const TRIAL_ENDED = 'Your free trial has ended. Buy Format Reaper to keep using it.';
   const CANCEL_NOTE = 'Purchase canceled.';
-  const PENDING_TEXT = 'Your purchase is waiting for Google Play';
-  const NOTHING_FOUND = 'No purchase found for this Google account.';
+  const PENDING_TEXT = 'Your purchase is waiting for ' + STORE;
+  const NOTHING_FOUND = isHuawei ? 'No purchase found for this HUAWEI ID.' : 'No purchase found for this Google account.';
   const BENEFITS = [
     'Video, audio and image conversion',
     'MP4, MP3, WebP, AVIF and more',
@@ -97,7 +102,7 @@
   function say(text, isNote) {
     if (card) setLicMsg(text, isNote);
     else if (isNote) snack(text);
-    else toast('Google Play', text, 'error', 6000);
+    else toast(STORE, text, 'error', 6000);
   }
 
   function renderBuyPage() {
@@ -133,7 +138,7 @@
           '<span class="buy-plan-note">Pay once. Yours for good.</span></div><strong>' + esc(unlockPrice) + '</strong></div>'
         : '');
     const main = start ? 'Start Free Trial' : unlockPrice ? 'Unlock for ' + unlockPrice : 'Buy ' + APP_NAME;
-    const small = start ? 'Nothing is charged automatically.' : 'One payment through Google Play. No subscription.';
+    const small = start ? 'Nothing is charged automatically.' : 'One payment through ' + STORE + '. No subscription.';
     page.innerHTML =
       '<div class="buy-top' + (offer ? ' with-close' : '') + '">' + (offer ? close : '') + '</div>' +
       '<div class="buy-scroll"><div class="buy-col">' + icon +
@@ -266,6 +271,9 @@
   byId('prefsSuggest').onclick = () => openUrl('https://github.com/EerieGoesD/format-reaper/issues/new?template=suggest-feature.md');
   byId('prefsCoffee').onclick = () => openUrl('https://buymeacoffee.com/eeriegoesd');
   byId('prefsPrivacy').onclick = () => openUrl('https://eeriegoesd.com/privacy-policy/format-reaper/');
+  byId('prefsTerms').onclick = () => openUrl('https://eeriegoesd.com/terms/format-reaper/');
+  byId('prefsContact').hidden = !isHuawei;
+  byId('prefsContact').onclick = () => openUrl('mailto:eeriegoesd@gmail.com');
 
   async function initLicensing() {
     try { storeBuild = await invoke('store_build'); } catch {}

@@ -137,6 +137,17 @@ html.android .setting-group label { font-size: 12px; }
   cursor: pointer;
 }
 .prefs-row.coffee { color: var(--bmc); font-weight: 600; }
+.prefs-row[hidden] { display: none; }
+/* Two lines: the label, then the address under it (Contact Support). */
+.prefs-row.prefs-two {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.prefs-row.prefs-two small { font-size: 13px; color: var(--text-dim); }
 .prefs-buy {
   flex-direction: column;
   gap: 14px;

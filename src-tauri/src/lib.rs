@@ -72,9 +72,16 @@ pub fn run() {
     // Android: the Play purchase, and the phone's own file picker.
     #[cfg(target_os = "android")]
     {
-        builder = builder
-            .plugin(tauri_plugin_iap::init())
-            .plugin(android_files::init());
+        builder = builder.plugin(android_files::init());
+    }
+    #[cfg(all(target_os = "android", not(huawei)))]
+    {
+        builder = builder.plugin(tauri_plugin_iap::init());
+    }
+    // The AppGallery build: HUAWEI IAP in place of Google Play's.
+    #[cfg(all(target_os = "android", huawei))]
+    {
+        builder = builder.plugin(licensing::huawei::init());
     }
     builder
         .setup(|#[allow(unused_variables)] app| {
