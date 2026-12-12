@@ -265,6 +265,7 @@
   byId('prefsIssue').onclick = () => openUrl('https://github.com/EerieGoesD/format-reaper/issues/new?template=bug-report.md');
   byId('prefsSuggest').onclick = () => openUrl('https://github.com/EerieGoesD/format-reaper/issues/new?template=suggest-feature.md');
   byId('prefsCoffee').onclick = () => openUrl('https://buymeacoffee.com/eeriegoesd');
+  byId('prefsPrivacy').onclick = () => openUrl('https://eeriegoesd.com/privacy-policy/format-reaper/');
 
   async function initLicensing() {
     try { storeBuild = await invoke('store_build'); } catch {}

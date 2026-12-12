@@ -9,5 +9,10 @@
         "dragDropEnabled": false
       }
     ]
+  },
+  "bundle": {
+    "android": {
+      "versionCode": 1000003
+    }
   }
 }

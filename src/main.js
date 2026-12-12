@@ -11,6 +11,8 @@ if (IS_ANDROID) {
   const title = document.querySelector('.app-title');
   title.insertBefore(document.getElementById('langSwitcher'), document.getElementById('themeToggle'));
   document.querySelector('#emptyState p').innerHTML = 'Tap <strong>Add Files</strong> to pick videos, music or pictures.';
+  // The phone's FFmpeg is built under the LGPLv2.1.
+  document.getElementById('ffmpegLicenseLine').firstChild.textContent = 'This software uses code of FFmpeg licensed under the LGPLv2.1. ';
 }
 // Opens a finished file: on Android in the phone's app for it (from
 // Download/Format Reaper), elsewhere in the file manager.
