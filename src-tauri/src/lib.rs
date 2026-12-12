@@ -48,6 +48,21 @@ fn set_window_theme(theme: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens a web address in the phone's or computer's browser (Settings rows).
+#[tauri::command]
+fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let parsed: tauri::Url = url
+        .parse()
+        .map_err(|_| "That is not a web address.".to_string())?;
+    if !matches!(parsed.scheme(), "https" | "http" | "mailto") {
+        return Err("Only web addresses can be opened.".to_string());
+    }
+    app.opener()
+        .open_url(parsed.as_str(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(not(target_os = "android"))]
@@ -72,6 +87,7 @@ pub fn run() {
         })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(ConversionManager::new())
         .invoke_handler(tauri::generate_handler![
             commands::add_conversion,
@@ -95,6 +111,7 @@ pub fn run() {
             commands::app_version,
             commands::open_with_default_app,
             platform,
+            open_url,
             set_window_theme,
             licensing::store_build,
             licensing::iap_status,

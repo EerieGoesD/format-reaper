@@ -437,6 +437,10 @@ $('#linkFeedback').addEventListener('click', (e) => { e.preventDefault(); openUr
 
 async function openUrl(url) {
   try {
+    if (IS_ANDROID) {
+      await window.__TAURI__.core.invoke('open_url', { url });
+      return;
+    }
     const shell = window.__TAURI__.shell;
     if (shell && shell.open) {
       await shell.open(url);
