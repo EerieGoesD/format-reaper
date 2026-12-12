@@ -26,6 +26,15 @@ chrono = { version = "0.4", features = ["serde"] }
 dirs-next = "2"
 base64 = "0.22"
 
+# Android: the Play purchase, the call into MainActivity that colours the
+# system bars, and the free trial's start date, which lives on the EERIE Worker
+# keyed by a hash of the phone's Android ID so a reinstall cannot restart it.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-iap = "0.9"
+jni = "0.21"
+ureq = "3"
+sha2 = "0.10"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

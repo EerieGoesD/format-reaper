@@ -1,0 +1,393 @@
+/* =========================================================================
+   THE GOOGLE PLAY BUILD (html.android, set by platform.js before the first
+   frame). The desktop sidebar becomes a title row and three equal tabs; the
+   parts a phone cannot use are hidden; the trial and purchase pages are
+   ROM Reaper's. app_related/android/android_ui.txt.
+   ========================================================================= */
+.android-only { display: none; }
+html.android .android-only:not([hidden]) { display: block; }
+html.android .desktop-only { display: none !important; }
+
+html.android {
+  --font: Roboto, 'Noto Sans', system-ui, sans-serif;
+  --mono: 'Roboto Mono', 'Droid Sans Mono', monospace;
+  --muted: var(--text-dim);
+  --accent-light: var(--accent-h);
+  --accent-soft: rgba(99, 102, 241, 0.12);
+  --accent-line: rgba(99, 102, 241, 0.35);
+  --elevated: var(--surface2);
+  --track-edge: var(--border);
+  -webkit-tap-highlight-color: transparent;
+}
+html.android, html.android body { overscroll-behavior: none; }
+html.android * { scrollbar-width: none; }
+html.android .panel::-webkit-scrollbar { display: none; }
+
+/* Title row, then the tabs. */
+html.android .main-layout { flex-direction: column; }
+html.android .sidebar,
+html.android .sidebar.collapsed {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  padding: 0;
+  border-right: none;
+  border-bottom: 1px solid var(--border);
+  transition: none;
+}
+html.android .app-title {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 8px 0 16px;
+  margin: 0;
+  border-bottom: none;
+  gap: 10px;
+}
+html.android .app-title span { font-size: 18px; }
+html.android .app-title-icon svg { width: 24px; height: 24px; }
+html.android .app-title .lang-switcher { margin-left: auto; gap: 6px; }
+html.android .app-title .lang-switcher button { width: 44px; height: 36px; display: flex; align-items: center; justify-content: center; }
+html.android .app-title .theme-toggle { margin-left: 0; width: 44px; height: 36px; min-height: 36px; padding: 0; font-size: 16px; border-radius: 4px; }
+html.android #ffmpegStatus, html.android #ffmpegRefreshBtn { display: none !important; }
+html.android .nav-item {
+  flex: 1 1 0;
+  justify-content: center;
+  height: 48px;
+  margin: 0;
+  padding: 0 4px;
+  border-radius: 0;
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+html.android .nav-item.active { background: transparent; border-bottom-color: var(--accent); }
+html.android .nav-item:hover { background: transparent; }
+html.android .nav-item svg { width: 18px; height: 18px; }
+html.android .sidebar-bottom { display: none; }
+html.android .top-bar { display: none; }
+
+/* Bigger things to press. */
+html.android .btn { min-height: 44px; padding: 0 16px; font-size: 15px; }
+html.android .btn-sm { min-height: 40px; font-size: 14px; }
+html.android select,
+html.android input[type="text"],
+html.android input[type="number"] { min-height: 44px; font-size: 15px !important; }
+html.android .btn-icon { min-width: 40px; min-height: 40px; }
+html.android .btn-icon svg { width: 18px; height: 18px; }
+
+/* Convert screen: the form one column, each field full width. */
+html.android .add-bar { padding: 14px 16px 8px; }
+html.android #addFilesBtn { flex: 1; }
+html.android .preset-row { padding: 4px 16px 12px; }
+html.android .preset-row .preset-dropdown { flex: 1 1 calc(100% - 90px); min-width: 0; }
+html.android .convert-form { padding: 12px 16px; }
+html.android .convert-form .row { flex-direction: column; gap: 12px; }
+html.android .form-group, html.android .form-group-grow { min-width: 0; width: 100%; }
+html.android .form-group label { font-size: 12px; }
+html.android .form-group select, html.android .form-group input { width: 100%; }
+html.android .dl-item { padding: 12px 16px; }
+html.android #hwToggleWrap { display: none !important; }
+html.android .toggle-row { row-gap: 14px; }
+html.android .inline-check { font-size: 14px; min-height: 32px; }
+/* One page that scrolls: Add Files, the files picked, the settings, then the
+   buttons that act on the list. */
+html.android #panel-convert > * { flex-shrink: 0; }
+html.android #panel-convert .add-bar { order: 0; }
+html.android #panel-convert .download-list { order: 1; flex: none; overflow: visible; }
+html.android #panel-convert .preset-row { order: 2; border-top: 1px solid var(--border); padding-top: 12px; }
+html.android #panel-convert .convert-form { order: 3; }
+html.android #panel-convert .controls { order: 4; }
+html.android #panel-convert .overall-progress { order: 5; padding-bottom: 16px; }
+html.android #panel-convert .empty-state { height: auto; padding: 18px 16px 22px; }
+html.android #panel-convert .empty-state .icon { display: none; }
+html.android #panel-convert .empty-state p { font-size: 14px; text-align: center; }
+html.android #panel-convert .controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 14px 16px 16px;
+}
+html.android #panel-convert .controls .btn { width: 100%; min-height: 44px; font-size: 15px; padding: 0 8px; }
+html.android #convertAllBtn { grid-column: 1 / -1; }
+html.android #panel-convert .controls .spacer { display: none; }
+html.android #globalStatus { grid-column: 1 / -1; white-space: normal; }
+html.android #globalStatus:empty { display: none; }
+html.android #panel-history .download-list { flex: 1; }
+html.android .dl-filename { font-size: 15px; }
+html.android .overall-progress { padding: 8px 16px 4px; }
+
+/* Settings rows (Purchase, Support). */
+html.android .settings-form { padding: 16px; }
+html.android .setting-row > span { flex: 1; min-width: 0; font-size: 14px !important; }
+html.android .setting-row select { width: 100%; min-width: 0; }
+html.android .setting-group label { font-size: 12px; }
+.prefs-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  margin-top: 6px;
+  font-family: var(--font);
+  font-size: 15px;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.prefs-row.coffee { color: var(--bmc); font-weight: 600; }
+.prefs-buy {
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 0 18px;
+  padding: 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: 14px;
+}
+html.android .prefs-buy:not([hidden]) { display: flex; }
+.prefs-buy-top { display: flex; align-items: center; gap: 12px; }
+.prefs-buy-mark { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: #fff; background: var(--accent); border-radius: 12px; }
+.prefs-buy-title { font-size: 16px; font-weight: 600; color: var(--text); }
+.prefs-buy-text { margin-top: 2px; font-size: 13px; line-height: 1.35; color: var(--text-dim); }
+.prefs-buy-btn { width: 100%; height: 44px; padding: 0 16px; font-family: inherit; font-size: 15px; font-weight: 600; color: #fff; background: var(--accent); border: none; border-radius: 10px; cursor: pointer; }
+.prefs-buy-btn:disabled { opacity: 0.6; }
+
+/* Footer: the usage line and Made by EERIE only. */
+html.android .global-footer { padding: 8px 16px; }
+
+/* A short note at the bottom (purchase answers). */
+.snack {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 64px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 4px 16px;
+  font-size: 14px;
+  color: var(--bg);
+  background: var(--text);
+  border-radius: 8px;
+}
+.snack[hidden] { display: none; }
+
+/* The trial and purchase pages (from ROM Reaper). */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+.buy-page {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  background: radial-gradient(120% 55% at 50% 0%, var(--accent-soft), transparent 70%), var(--bg);
+  animation: fade-in 0.2s ease;
+  user-select: none;
+}
+.buy-top {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  padding: env(safe-area-inset-top) 4px 0;
+  box-sizing: content-box;
+}
+.buy-top.with-close { height: 48px; }
+.buy-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 24px;
+  cursor: pointer;
+}
+.buy-close svg { display: block; }
+.buy-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.buy-col {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 0 20px;
+  display: flex;
+  flex-direction: column;
+}
+.buy-scroll .buy-col { gap: 12px; padding-bottom: 12px; }
+.buy-icon {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 26px;
+  box-shadow: 0 10px 30px var(--accent-line);
+}
+.buy-title {
+  margin: 4px 0 0;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text);
+}
+.buy-line {
+  margin: -6px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--muted);
+}
+/* Android: the price as the one plan, where something is bought. */
+.buy-plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  text-align: left;
+  background: var(--accent-soft);
+  border: 2px solid var(--accent);
+  border-radius: 16px;
+}
+.buy-plan-words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.buy-plan-note { font-size: 14px; color: var(--text); }
+.buy-plan-row strong { flex: 0 0 auto; font-size: 26px; font-weight: 700; color: var(--text); }
+/* The start page's timeline: dots joined by a line, the first one filled. */
+.buy-steps { list-style: none; margin: 2px 0 0; padding: 0 4px; text-align: left; }
+.buy-steps li { position: relative; padding: 0 0 14px 32px; }
+.buy-steps li:last-child { padding-bottom: 0; }
+.buy-steps li::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg);
+}
+.buy-steps li:first-child::before { background: var(--accent); }
+.buy-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 21px;
+  bottom: 1px;
+  width: 2px;
+  background: var(--track-edge);
+}
+.buy-steps strong { display: block; font-size: 15px; font-weight: 600; color: var(--text); }
+.buy-steps span { display: block; margin-top: 2px; font-size: 14px; line-height: 1.4; color: var(--muted); }
+/* What the app gives: one rounded list, a tick in a soft disc on each row. */
+.buy-benefits {
+  list-style: none;
+  margin: 0;
+  padding: 4px 16px;
+  text-align: left;
+  background: var(--elevated);
+  border-radius: 16px;
+}
+.buy-benefits li {
+  position: relative;
+  padding: 11px 0 11px 36px;
+  font-size: 15px;
+  line-height: 1.35;
+  white-space: nowrap;
+  color: var(--text);
+}
+.buy-benefits li + li { box-shadow: inset 0 1px 0 var(--border); }
+.buy-benefits li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  margin-top: -12px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+}
+.buy-benefits li::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  width: 5px;
+  height: 10px;
+  margin-top: -7px;
+  border: solid var(--accent-light);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+/* Pinned under the scrolling part: the message, the button, the small print
+   and Restore Purchases. A message that runs to two lines grows this part
+   upward, so the button stays where it is. */
+.buy-bottom { flex-shrink: 0; padding: 6px 0 max(8px, env(safe-area-inset-bottom)); }
+.buy-bottom .buy-col { text-align: center; }
+.buy-msg { margin: 0 0 8px; min-height: 20px; font-size: 13px; line-height: 1.5; text-align: center; color: var(--danger); }
+.buy-msg.note { color: var(--muted); }
+.buy-main {
+  width: 100%;
+  height: 52px;
+  padding: 0 20px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #fff;
+  background: var(--accent);
+  border: none;
+  border-radius: 26px;
+  box-shadow: 0 8px 24px var(--accent-line);
+  cursor: pointer;
+}
+.buy-main:disabled { opacity: 0.6; cursor: default; }
+.buy-small { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; text-align: center; color: var(--muted); }
+.buy-restore {
+  height: 48px;
+  margin-top: 2px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.buy-restore:disabled { opacity: 0.5; cursor: default; }
+.buy-page[hidden] { display: none; }
+
+/* A file in the list: its name on a line of its own, the size, state and
+   buttons under it. */
+html.android .dl-row-top { flex-wrap: wrap; row-gap: 6px; }
+html.android .dl-filename { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+html.android .dl-actions { margin-left: auto; }
+html.android .dl-actions .btn-icon { font-size: 18px; }
+html.android #viewToggle { justify-content: center; display: flex; align-items: center; gap: 6px; }
+
+/* Trim: the preview full width, the time and help under it; wider handles
+   for a finger. */
+html.android .dl-trim-preview { flex-direction: column; align-items: stretch; }
+html.android .dl-trim-preview-pane { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+html.android .dl-trim-preview-info { font-size: 13px; }
+html.android .dl-trim-preview-controls button { min-height: 40px; padding: 0 14px; font-size: 13px; }
+html.android .dl-trim-handle { width: 28px; margin-left: -14px; }
+html.android .dl-trim-footer { font-size: 13px; }

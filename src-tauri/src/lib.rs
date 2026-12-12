@@ -1,11 +1,75 @@
+#[cfg(target_os = "android")]
+mod android_files;
 mod commands;
 mod converter;
+mod licensing;
 
 use converter::ConversionManager;
 
+/// The app's own files (the purchase cache). On Android, its "files" folder.
+#[cfg(target_os = "android")]
+pub(crate) fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
+    use tauri::Manager;
+    let dir = app.path().app_local_data_dir().expect("no app data folder").join("files");
+    std::fs::create_dir_all(&dir).ok();
+    dir
+}
+
+/// "android" on the phone build, "desktop" elsewhere. The page hides what a
+/// phone cannot do (watched folders, the output folder, hardware encoders).
+#[tauri::command]
+fn platform() -> &'static str {
+    if cfg!(target_os = "android") { "android" } else { "desktop" }
+}
+
+/// Android: MainActivity paints the strips behind the status bar and the
+/// navigation bar in the theme's colour and flips their icons, or light-mode
+/// icons vanish on a light strip (copied from ROM Reaper).
+#[cfg(target_os = "android")]
+#[tauri::command]
+fn set_window_theme(webview: tauri::Webview, theme: String) -> Result<(), String> {
+    let light = theme == "light";
+    webview
+        .with_webview(move |platform| {
+            platform.jni_handle().exec(move |env, activity, _webview| {
+                let arg = jni::objects::JValue::Bool(light as jni::sys::jboolean);
+                if env.call_method(activity, "setAppTheme", "(Z)V", &[arg]).is_err() {
+                    let _ = env.exception_clear();
+                }
+            });
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn set_window_theme(theme: String) -> Result<(), String> {
+    let _ = theme;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(not(target_os = "android"))]
     use_bundled_ffmpeg();
-    tauri::Builder::default()
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
+    // Android: the Play purchase, and the phone's own file picker.
+    #[cfg(target_os = "android")]
+    {
+        builder = builder
+            .plugin(tauri_plugin_iap::init())
+            .plugin(android_files::init());
+    }
+    builder
+        .setup(|#[allow(unused_variables)] app| {
+            #[cfg(target_os = "android")]
+            {
+                android_files::clean_cache(app.handle());
+                android_files::setup_ffmpeg(app.handle());
+            }
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .manage(ConversionManager::new())
@@ -30,6 +94,18 @@ pub fn run() {
             commands::estimate_output_size,
             commands::app_version,
             commands::open_with_default_app,
+            platform,
+            set_window_theme,
+            licensing::store_build,
+            licensing::iap_status,
+            licensing::iap_price,
+            licensing::iap_start_trial,
+            licensing::iap_buy,
+            licensing::iap_restore,
+            #[cfg(target_os = "android")]
+            android_files::android_pick_files,
+            #[cfg(target_os = "android")]
+            android_files::android_view_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -40,6 +116,7 @@ pub fn run() {
 /// their own: it goes at the END of PATH, so an FFmpeg the user installed
 /// still comes first (their own build replaces ours, as the LGPL asks).
 /// Every place that runs "ffmpeg" or "ffprobe" goes through PATH.
+#[cfg(not(target_os = "android"))]
 fn use_bundled_ffmpeg() {
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(dir) = exe.parent() else { return };

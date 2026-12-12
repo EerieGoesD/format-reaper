@@ -4,6 +4,7 @@
   "description": "Image and video format converter powered by FFmpeg",
   "author": "EERIE",
   "scripts": {
+    "tauri": "tauri",
     "dev": "npx tauri dev",
     "build": "npx tauri build",
     "build:nsis": "npx tauri build --bundles nsis",

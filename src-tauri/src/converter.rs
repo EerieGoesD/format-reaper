@@ -74,6 +74,12 @@ pub struct ConversionJob {
     pub error: Option<String>,
     pub command: Option<String>,
     pub options: ConversionOptions,
+    /// Android: where the finished file was saved (Download/Format Reaper),
+    /// as the phone's address for it, and the name it got there.
+    #[serde(default)]
+    pub saved_uri: Option<String>,
+    #[serde(default)]
+    pub saved_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -155,6 +161,8 @@ impl ConversionManager {
             error: None,
             command: None,
             options,
+            saved_uri: None,
+            saved_name: None,
         };
 
         self.jobs.lock().await.push(job);
@@ -359,6 +367,35 @@ impl ConversionManager {
             running.remove(&id);
         }
 
+        // Android: a finished file is copied into Download/Format Reaper,
+        // where the user can find it, before the job is marked done.
+        #[cfg(target_os = "android")]
+        let saved = {
+            let ok = exit_status.map(|s| s.success()).unwrap_or(false)
+                && std::fs::metadata(&output_path).map(|m| m.len() > 0).unwrap_or(false);
+            let cancelled = self
+                .jobs
+                .lock()
+                .await
+                .iter()
+                .any(|j| j.id == id && j.status == JobStatus::Cancelled);
+            if ok && !cancelled {
+                let path = std::path::PathBuf::from(&output_path);
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "output".into());
+                Some(
+                    tokio::task::spawn_blocking(move || crate::android_files::export(&path, &name))
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r),
+                )
+            } else {
+                None
+            }
+        };
+
         let mut jobs = self.jobs.lock().await;
         if let Some(j) = jobs.iter_mut().find(|j| j.id == id) {
             if j.status == JobStatus::Cancelled {
@@ -373,6 +410,21 @@ impl ConversionManager {
                 .unwrap_or(0);
 
             let success = exit_status.map(|s| s.success()).unwrap_or(false);
+            #[cfg(target_os = "android")]
+            let success = match saved {
+                Some(Ok(saved)) => {
+                    j.saved_uri = Some(saved.uri);
+                    j.saved_name = Some(saved.name);
+                    success
+                }
+                Some(Err(e)) => {
+                    j.status = JobStatus::Failed;
+                    j.error = Some(format!("Converted, but it could not be saved to Download: {}", e));
+                    let _ = progress_tx.send(j.clone());
+                    return Ok(());
+                }
+                None => success,
+            };
             if success && j.output_size > 0 {
                 j.status = JobStatus::Completed;
                 j.progress = 100.0;
@@ -579,9 +631,10 @@ pub(crate) fn build_ffmpeg_args(input: &str, output: &str, opt: &ConversionOptio
     } else {
         args.push("-c:v".into());
         args.push(vcodec_final.clone());
+        args.extend(encoder_extra_args(&vcodec_final));
 
         if let Some(preset) = &opt.preset {
-            if !preset.is_empty() && !is_hw_encoder(&vcodec_final) && vcodec_final != "h264_mf" {
+            if !preset.is_empty() && !is_hw_encoder(&vcodec_final) && vcodec_final != "h264_mf" && !vcodec_final.ends_with("_mediacodec") {
                 args.push("-preset".into());
                 args.push(preset.clone());
             } else if is_hw_encoder(&vcodec_final) {
@@ -623,6 +676,18 @@ pub(crate) fn build_ffmpeg_args(input: &str, output: &str, opt: &ConversionOptio
                 args.push("quality".into());
                 args.push("-quality".into());
                 args.push(q.to_string());
+            }
+        } else if vcodec_final.ends_with("_mediacodec") && opt.video_bitrate_kbps.unwrap_or(0) == 0 {
+            // The phone's own encoder has no CRF either: a bitrate stands in,
+            // 5 Mbit/s for 1080p H.264 at CRF 23, doubling for every 5 steps
+            // down, scaled by the picture's size; H.265 needs about 60% of it.
+            if let Some(crf) = opt.crf {
+                let (w, h) = output_size(input, opt).unwrap_or((1920, 1080));
+                let area = (w as f64 * h as f64) / (1920.0 * 1080.0);
+                let codec = if vcodec_final.starts_with("hevc") { 0.6 } else { 1.0 };
+                let kbps = (5000.0 * 2f64.powf((23.0 - crf as f64) / 5.0) * area * codec).round().clamp(300.0, 40000.0) as u32;
+                args.push("-b:v".into());
+                args.push(format!("{}k", kbps));
             }
         } else if let Some(br) = opt.video_bitrate_kbps {
             if br > 0 {
@@ -826,16 +891,59 @@ pub(crate) fn uses_hw_encoder(opt: &ConversionOptions) -> bool {
 
 /// The FFmpeg that ships with the app is the LGPL build, which has no x264 or
 /// x265. When the encoder asked for is missing, Windows' own H.264 encoder
-/// (h264_mf) takes its place, then OpenH264. H.264 plays on every iPhone too.
+/// (h264_mf) takes its place, on Android the phone's own (h264_mediacodec),
+/// then OpenH264. H.264 plays on every iPhone too.
 pub(crate) fn usable_encoder(name: &str) -> String {
+    // A phone asked for H.265 keeps H.265: its own HEVC encoder.
+    if name == "libx265" && !has_encoder_sync(name) && has_encoder_sync("hevc_mediacodec") {
+        return "hevc_mediacodec".to_string();
+    }
     if (name == "libx264" || name == "libx265") && !has_encoder_sync(name) {
-        for alt in ["h264_mf", "libopenh264"] {
+        for alt in ["h264_mf", "h264_mediacodec", "libopenh264"] {
             if has_encoder_sync(alt) {
                 return alt.to_string();
             }
         }
     }
     name.to_string()
+}
+
+/// The width and height the video comes out at: the size picked, 1080 x 1920
+/// for vertical, or the source's own (read with ffprobe).
+fn output_size(input: &str, opt: &ConversionOptions) -> Option<(i32, i32)> {
+    let vmode = opt.vertical_mode.as_deref().unwrap_or("off");
+    if vmode == "crop" || vmode == "blur" {
+        return Some((1080, 1920));
+    }
+    if let Some(res) = opt.resolution.as_deref() {
+        if res != "keep" && !res.is_empty() {
+            if let Some(wh) = parse_resolution(res) {
+                return Some(wh);
+            }
+        }
+    }
+    let out = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", input])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut parts = text.trim().split('x');
+    let w = parts.next()?.trim().parse::<i32>().ok()?;
+    let h = parts.next()?.trim().parse::<i32>().ok()?;
+    Some((w, h))
+}
+
+/// What an encoder needs on top of its name. The phone's encoders return
+/// nothing at all (an empty file) unless FFmpeg talks to them through the
+/// NDK in async mode (measured on Android 16, FFmpeg 9.1).
+pub(crate) fn encoder_extra_args(name: &str) -> Vec<String> {
+    if name.ends_with("_mediacodec") {
+        ["-ndk_codec", "1", "-ndk_async", "1"].iter().map(|s| s.to_string()).collect()
+    } else {
+        Vec::new()
+    }
 }
 
 static ENCODERS: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);

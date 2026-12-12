@@ -1,6 +1,26 @@
 const { invoke } = window.__TAURI__.core;
 const { listen, getCurrent: getCurrentWebview } = window.__TAURI__.event;
 const dialog = window.__TAURI__.dialog;
+// The Google Play build. The page hides what a phone cannot do (watched
+// folders, choosing an output folder, hardware encoders) and picks and opens
+// files through the phone's own screens.
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+// The phone has no sidebar: the language flags sit in the title row beside
+// the theme switch.
+if (IS_ANDROID) {
+  const title = document.querySelector('.app-title');
+  title.insertBefore(document.getElementById('langSwitcher'), document.getElementById('themeToggle'));
+  document.querySelector('#emptyState p').innerHTML = 'Tap <strong>Add Files</strong> to pick videos, music or pictures.';
+}
+// Opens a finished file: on Android in the phone's app for it (from
+// Download/Format Reaper), elsewhere in the file manager.
+function revealOutput(obj) {
+  if (IS_ANDROID) {
+    if (!obj.savedUri) return Promise.resolve();
+    return invoke('android_view_file', { uri: obj.savedUri });
+  }
+  return invoke('reveal_file', { path: obj.outputPath });
+}
 const webviewWindow = window.__TAURI__.webviewWindow;
 const tauriEvent = window.__TAURI__.event;
 
@@ -479,6 +499,7 @@ function applyTheme(theme) {
   currentTheme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', currentTheme);
   localStorage.setItem('fr_theme', currentTheme);
+  if (IS_ANDROID) invoke('set_window_theme', { theme: currentTheme }).catch(() => {});
   const btn = $('#themeToggle');
   if (btn) {
     // The icon shows the theme you would switch TO, same as NoteStash.
@@ -940,6 +961,16 @@ verticalModeSelect.value = localStorage.getItem('fr_verticalMode') || 'off';
 
 // File input
 addFilesBtn.addEventListener('click', async () => {
+  if (IS_ANDROID) {
+    try {
+      const picked = await invoke('android_pick_files');
+      for (const f of picked) await addFileToQueue(f.path);
+    } catch (e) {
+      dlog('error', 'Failed to pick files: ' + e);
+      toast('Could not add files', String(e), 'error');
+    }
+    return;
+  }
   try {
     const selected = await dialog.open({
       multiple: true,
@@ -1770,7 +1801,7 @@ function renderTrimTimeline(job, editorEl, thumbs) {
       <span>${escapeHtml(t('trim.in'))} <span class="trim-label-in" data-trim-in-label></span></span>
       <span>${escapeHtml(t('trim.out'))} <span class="trim-label-out" data-trim-out-label></span></span>
       <span>${escapeHtml(t('trim.length'))} <span class="trim-len" data-trim-len-label></span></span>
-      <button class="btn btn-ghost btn-sm" data-trim-play-btn>${escapeHtml(t('btn.previewInPlayer'))}</button>
+      <button class="btn btn-ghost btn-sm desktop-only" data-trim-play-btn>${escapeHtml(t('btn.previewInPlayer'))}</button>
       <button class="btn btn-ghost btn-sm" data-action="trim-clear">${escapeHtml(t('btn.reset'))}</button>
     </div>
   `;
@@ -2090,7 +2121,7 @@ async function handleAction(job, action, value) {
     jobs = jobs.filter(j => j.id !== job.id);
     renderJobs();
   } else if (action === 'reveal') {
-    try { await invoke('reveal_file', { path: job.outputPath }); } catch (e) { dlog('error', 'Reveal failed: ' + e); }
+    try { await revealOutput(job); } catch (e) { dlog('error', 'Reveal failed: ' + e); }
   } else if (action === 'trim-toggle') {
     job.trimExpanded = !job.trimExpanded;
     renderJobs();
@@ -2159,6 +2190,7 @@ listen('conversion-progress', (e) => {
   local.elapsedSeconds = j.elapsedSeconds;
   local.error = j.error || null;
   local.outputPath = j.outputPath;
+  local.savedUri = j.savedUri || null;
   local.command = j.command;
   if (local.command && !local.commandLogged) {
     dlog('ffmpeg', `Job ${local.filename}: ${local.command}`);
@@ -2179,8 +2211,8 @@ listen('conversion-progress', (e) => {
       }
     }
     addToHistory(local);
-    if (settings.openFolder && jobs.filter(x => x.status === 'Running').length === 0 && jobs.length === 1) {
-      invoke('reveal_file', { path: local.outputPath }).catch(() => {});
+    if (settings.openFolder && !IS_ANDROID && jobs.filter(x => x.status === 'Running').length === 0 && jobs.length === 1) {
+      revealOutput(local).catch(() => {});
     }
     if (settings.autoClear) {
       setTimeout(() => {
@@ -2206,6 +2238,7 @@ function addToHistory(job) {
     filename: job.filename,
     inputPath: job.inputPath,
     outputPath: job.outputPath,
+    savedUri: job.savedUri || null,
     kind: job.kind,
     format: job.outputPath ? job.outputPath.split('.').pop() : '',
     status: job.status,
@@ -2271,7 +2304,7 @@ function renderHistory() {
       </div>
     `;
     el.querySelector('[data-act="reveal"]')?.addEventListener('click', () => {
-      invoke('reveal_file', { path: h.outputPath }).catch(e => dlog('error', e));
+      revealOutput(h).catch(e => dlog('error', e));
     });
     el.querySelector('[data-act="redo"]')?.addEventListener('click', async () => {
       await addFileToQueue(h.inputPath);
@@ -2541,7 +2574,7 @@ async function init() {
   }
   try {
     defaultOutputDir = await invoke('get_default_output_dir');
-    if (!settings.outputDir) {
+    if (!settings.outputDir || IS_ANDROID) {
       settings.outputDir = defaultOutputDir;
       localStorage.setItem('fr_outputDir', defaultOutputDir);
     }

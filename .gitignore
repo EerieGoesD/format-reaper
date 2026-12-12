@@ -2,7 +2,10 @@ node_modules/
 dist/
 build/
 src-tauri/target/
-src-tauri/gen/
+src-tauri/gen/schemas/
+
+# FFmpeg for the Google Play build (scripts/android-ffmpeg/build.sh)
+vendor/ffmpeg-android/
 src-tauri/Cargo.lock
 *.log
 .DS_Store

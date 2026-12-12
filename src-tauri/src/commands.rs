@@ -11,6 +11,9 @@ pub async fn add_conversion(
     options: ConversionOptions,
     auto_start: bool,
 ) -> Result<String, String> {
+    if !crate::licensing::has_access(&app).await {
+        return Err(crate::licensing::TRIAL_ENDED.to_string());
+    }
     let id = state.add_job(input_path, output_path, options).await?;
     if auto_start {
         spawn_job(state.inner().clone(), id.clone(), app);
@@ -24,6 +27,9 @@ pub async fn start_queued_conversion(
     app: AppHandle,
     id: String,
 ) -> Result<(), String> {
+    if !crate::licensing::has_access(&app).await {
+        return Err(crate::licensing::TRIAL_ENDED.to_string());
+    }
     spawn_job(state.inner().clone(), id, app);
     Ok(())
 }
@@ -117,7 +123,14 @@ pub async fn check_hwaccel() -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-pub async fn get_default_output_dir() -> Result<String, String> {
+pub async fn get_default_output_dir(app: AppHandle) -> Result<String, String> {
+    // Android: a working folder in the cache; each finished file is then
+    // copied into Download/Format Reaper (converter.rs).
+    #[cfg(target_os = "android")]
+    return Ok(crate::android_files::work_dir(&app).to_string_lossy().to_string());
+    #[cfg(not(target_os = "android"))]
+    let _ = &app;
+    #[cfg(not(target_os = "android"))]
     dirs_next::video_dir()
         .or_else(dirs_next::document_dir)
         .or_else(dirs_next::home_dir)
@@ -297,8 +310,12 @@ pub async fn generate_preview_video(
         "scale=480:-2:flags=fast_bilinear",
         "-c:v",
         venc,
-        "-preset",
-        if venc == "libx264" { "veryfast" } else { "fast" },
+    ]);
+    cmd.args(crate::converter::encoder_extra_args(venc));
+    if !venc.ends_with("_mediacodec") && venc != "h264_mf" {
+        cmd.args(["-preset", if venc == "libx264" { "veryfast" } else { "fast" }]);
+    }
+    cmd.args([
         "-pix_fmt",
         "yuv420p",
         "-movflags",

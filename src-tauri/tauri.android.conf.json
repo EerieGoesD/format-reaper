@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "com.eeriegoesd.formatreaper",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Format Reaper",
+        "dragDropEnabled": false
+      }
+    ]
+  }
+}
