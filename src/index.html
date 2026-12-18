@@ -7,10 +7,16 @@
 <script src="platform.js"></script>
 <link rel="stylesheet" href="styles.css" />
 <link rel="stylesheet" href="android.css" />
+<link rel="stylesheet" href="mac.css" />
 </head>
 <body>
 <div id="app">
   <div class="titlebar"></div>
+  <!-- Mac App Store build: the one place to buy until it is bought. -->
+  <div class="trial-bar" id="trialBar" hidden>
+    <span class="trial-text" id="trialText"></span>
+    <button class="btn btn-accent trial-buy" id="trialBuy"></button>
+  </div>
   <div class="main-layout">
 
     <nav class="sidebar">
@@ -23,7 +29,7 @@
           </svg>
         </div>
         <span>Format Reaper</span>
-        <button class="btn btn-ghost theme-toggle" id="themeToggle" title="Switch to light theme">&#9728;</button>
+        <button class="btn btn-ghost theme-toggle" id="themeToggle" title="Switch to light theme" aria-label="Switch to light theme"></button>
       </div>
       <div class="nav-item active" data-panel="convert">
         <svg viewBox="0 0 16 16"><path d="M3 8h7M7 5l3 3-3 3M13 3v10"/></svg>
@@ -47,7 +53,7 @@
     <div class="panels">
 
       <div class="top-bar">
-        <button class="btn btn-ghost icon-only desktop-only" id="sidebarToggle" title="Hide sidebar">&#9776;</button>
+        <button class="btn btn-ghost icon-only desktop-only" id="sidebarToggle" title="Hide sidebar" aria-label="Hide sidebar"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2.25"/><path d="M6 3v10"/></svg></button>
         <div class="spacer"></div>
         <div class="lang-switcher" id="langSwitcher">
           <button data-lang="en" title="English" aria-label="English">
@@ -77,8 +83,8 @@
           <button class="btn btn-ghost desktop-only" id="addFolderBtn" title="Add all media files from a folder" data-i18n="btn.addFolder">Add Folder</button>
           <div class="add-bar-hint desktop-only" data-i18n="hint.dropFiles">or drop files anywhere in the window</div>
           <div class="spacer"></div>
-          <span class="ffmpeg-status desktop-only" id="ffmpegStatus"></span>
-          <button class="btn-icon ffmpeg-refresh desktop-only" id="ffmpegRefreshBtn" title="Re-check FFmpeg installation">
+          <span class="ffmpeg-status desktop-only mac-hide" id="ffmpegStatus"></span>
+          <button class="btn-icon ffmpeg-refresh desktop-only mac-hide" id="ffmpegRefreshBtn" title="Re-check FFmpeg installation">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2v3h-3"/></svg>
           </button>
         </div>
@@ -124,7 +130,7 @@
             <div class="form-group form-group-grow desktop-only">
               <label data-i18n="label.outputFolder">Output Folder</label>
               <div class="form-row">
-                <input type="text" id="outputDir" placeholder="C:\..." />
+                <input type="text" id="outputDir" placeholder="C:\..." data-mac-placeholder="/Users/you/Movies" />
                 <button class="btn btn-ghost btn-sm" id="browseDirBtn" data-i18n="btn.browse">Browse</button>
               </div>
             </div>
@@ -382,7 +388,7 @@ Output always 1080x1920.">?</span>
           <div class="setting-group desktop-only">
             <label>Default Output Folder</label>
             <div class="setting-row">
-              <input type="text" id="defaultOutputDir" placeholder="C:\Users\You\Videos" style="flex:1" />
+              <input type="text" id="defaultOutputDir" placeholder="C:\Users\You\Videos" data-mac-placeholder="/Users/you/Movies" style="flex:1" />
               <button class="btn btn-ghost" id="browseDefaultBtn">Browse</button>
             </div>
           </div>
@@ -436,18 +442,18 @@ Output always 1080x1920.">?</span>
               <select id="defaultHwAccel">
                 <option value="auto">Auto (use first available)</option>
                 <option value="none">None (CPU only)</option>
-                <option value="nvenc">NVIDIA NVENC</option>
-                <option value="qsv">Intel QuickSync</option>
+                <option value="nvenc" class="not-mac">NVIDIA NVENC</option>
+                <option value="qsv" class="not-mac">Intel QuickSync</option>
                 <option value="videotoolbox">Apple VideoToolbox</option>
-                <option value="vaapi">VA-API (Linux)</option>
-                <option value="amf">AMD AMF</option>
+                <option value="vaapi" class="not-mac">VA-API (Linux)</option>
+                <option value="amf" class="not-mac">AMD AMF</option>
               </select>
             </div>
             <div class="setting-row" id="hwDetectedRow">
               <span style="font-size:11px;color:var(--text-dim);font-family:var(--mono);" id="hwDetected">Detecting available encoders...</span>
             </div>
           </div>
-          <div class="setting-group desktop-only">
+          <div class="setting-group desktop-only mac-hide">
             <label>FFmpeg</label>
             <div class="setting-row" id="ffmpegInfoRow">
               <span style="font-size:11px;color:var(--text-dim);font-family:var(--mono);flex:1;" id="ffmpegInfo">Checking...</span>
@@ -467,6 +473,22 @@ Output always 1080x1920.">?</span>
           <div class="setting-group android-only" id="prefsPurchase" hidden>
             <label>Purchase</label>
             <button class="prefs-row" id="prefsRestore"><span>Restore Purchases</span></button>
+          </div>
+          <!-- Mac App Store build: Restore Purchases in every state. -->
+          <div class="setting-group mac-only" id="macPurchase" hidden>
+            <label>Purchase</label>
+            <div class="setting-row">
+              <button class="btn btn-ghost" id="macRestore">Restore Purchases</button>
+            </div>
+          </div>
+          <!-- Mac: the usage line in the footer can be hidden. -->
+          <div class="setting-group mac-only">
+            <label>App usage</label>
+            <div class="setting-row" style="cursor:pointer;" id="metricsToggle">
+              <div class="debug-check" id="metricsCheck"></div>
+              <span style="font-size:13px;color:var(--text-dim);">Show app usage</span>
+            </div>
+            <div class="setting-hint">How much this app is using, shown at the bottom of the window.</div>
           </div>
           <div class="setting-group android-only">
             <label>Support</label>
@@ -518,13 +540,14 @@ Output always 1080x1920.">?</span>
   <div class="global-footer">
     <div class="footer-stats">
       <span class="footer-version" id="footerVersion"></span>
+      <span class="footer-usage mac-only" id="footerUsage"></span>
       <span id="footerSaved"></span>
     </div>
     <div class="footer-links">
       <span data-i18n="footer.madeBy">Made by</span>
       <a id="linkEerie" href="#">EERIE</a>
-      <span class="sep desktop-only">|</span>
-      <a class="desktop-only" id="linkCoffee" href="#" data-i18n="footer.support">Support This Project</a>
+      <span class="sep desktop-only mac-hide">|</span>
+      <a class="desktop-only mac-hide" id="linkCoffee" href="#" data-i18n="footer.support">Support This Project</a>
       <span class="sep desktop-only">|</span>
       <a class="desktop-only" id="linkIssue" href="#" data-i18n="footer.report">Report Issue</a>
       <span class="sep desktop-only">|</span>
@@ -533,8 +556,16 @@ Output always 1080x1920.">?</span>
   </div>
 </div>
 
-<!-- Google Play build: the start of the trial, the ended trial and the offer. -->
-<div class="buy-page" id="buyPage" role="dialog" aria-modal="true" hidden></div>
+<!-- Google Play and Mac App Store builds: the start of the trial, the ended
+     trial and the offer. -->
+<div class="buy-page" id="buyPage" role="dialog" aria-modal="true" aria-labelledby="buyTitle" hidden></div>
+<!-- Mac: a message and OK (the answer to Restore Purchases in Settings). -->
+<div class="alert-scrim" id="alertScrim" hidden>
+  <div class="alert-box" role="alertdialog" aria-modal="true" aria-describedby="alertText">
+    <p class="alert-text" id="alertText"></p>
+    <button class="btn btn-accent alert-ok" id="alertOk">OK</button>
+  </div>
+</div>
 <div class="snack" id="snack" hidden><span id="snackText"></span></div>
 
 <div id="ffmpegInstallDialog" class="install-dialog" style="display:none;">

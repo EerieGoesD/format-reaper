@@ -25,7 +25,7 @@ use tauri::AppHandle;
 // message says Buy on both, as the guides have it.
 pub const TRIAL_ENDED: &str = "Your free trial has ended. Buy Format Reaper to keep using it.";
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 const NOT_STORE_BUILD: &str = "Purchases only work in the store version of Format Reaper.";
 
 #[cfg(target_os = "android")]
@@ -56,10 +56,17 @@ pub struct Status {
     pub setup: bool,
 }
 
+// True only in a development build: the purchase pages' preview switch is
+// read then and never in a release build (free_trial_model.txt, DEV PREVIEW).
+#[tauri::command]
+pub fn dev_build() -> bool {
+    cfg!(debug_assertions)
+}
+
 // Whether this build sells through a store at all. Windows is paid up front.
 #[tauri::command]
 pub fn store_build() -> bool {
-    cfg!(target_os = "android")
+    cfg!(any(target_os = "android", target_os = "macos"))
 }
 
 #[cfg(target_os = "android")]
@@ -549,46 +556,86 @@ pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
 // Windows and anywhere else: no store, no gate
 // ═════════════════════════════════════════════════════════════════
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 pub async fn has_access(_app: &AppHandle) -> bool {
     true
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 #[tauri::command]
 pub async fn iap_status(app: AppHandle) -> Result<Status, String> {
     let _ = &app;
     Ok(Status { owned: true, pending: false, trial_start_ms: 0, now_ms: 0, store_ready: false, setup: false })
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 #[tauri::command]
 pub async fn iap_price(app: AppHandle) -> Result<String, String> {
     let _ = &app;
     Ok(String::new())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 #[tauri::command]
 pub async fn iap_start_trial(app: AppHandle) -> Result<i64, String> {
     let _ = &app;
     Err(NOT_STORE_BUILD.to_string())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 #[tauri::command]
 pub async fn iap_buy(app: AppHandle) -> Result<bool, String> {
     let _ = &app;
     Err(NOT_STORE_BUILD.to_string())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 #[tauri::command]
 pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
     let _ = &app;
     Err(NOT_STORE_BUILD.to_string())
 }
 
+// ═════════════════════════════════════════════════════════════════
+// Mac App Store: a 7-day trial, then one purchase
+// ═════════════════════════════════════════════════════════════════
+
+#[cfg(target_os = "macos")]
+pub async fn has_access(app: &AppHandle) -> bool {
+    apple::has_access(app).await
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn iap_status(app: AppHandle) -> Result<Status, String> {
+    Ok(apple::status(&app).await)
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn iap_price(app: AppHandle) -> Result<String, String> {
+    apple::price(&app).await
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn iap_start_trial(app: AppHandle) -> Result<i64, String> {
+    apple::start_trial(&app).await
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn iap_buy(app: AppHandle) -> Result<bool, String> {
+    apple::buy(&app).await
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn iap_restore(app: AppHandle) -> Result<bool, String> {
+    apple::restore(&app).await
+}
+
+// ═════════════════════════════════════════════════════════════════
 /// The AppGallery build's link to HUAWEI IAP: the Kotlin plugin in
 /// gen/android/huawei (HuaweiIapPlugin.kt), which only exists in that build.
 #[cfg(all(target_os = "android", huawei))]
@@ -634,5 +681,267 @@ pub mod huawei {
             .run_mobile_plugin_async::<T>(command, serde_json::json!({}))
             .await
             .map_err(|e| e.to_string())
+    }
+}
+
+// ═════════════════════════════════════════════════════════════════
+// Mac App Store
+// ═════════════════════════════════════════════════════════════════
+
+#[cfg(target_os = "macos")]
+mod apple {
+    use super::Status;
+    use serde::{Deserialize, Serialize};
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+    use std::time::{Duration, Instant};
+    use tauri::AppHandle;
+    use tauri_plugin_iap::{IapExt, PurchaseRequest};
+
+    // Must match the product IDs created in App Store Connect exactly.
+    const TRIAL_ID: &str = "com.eeriegoesd.formatreaper.trial";
+    const UNLOCK_ID: &str = "com.eeriegoesd.formatreaper.unlock";
+    const INAPP: &str = "inapp";
+
+    // Trial length in ms. MUST match TRIAL_DAYS in purchase.js.
+    const TRIAL_MS: i64 = 7 * 86_400_000;
+
+    // The same string is defined in purchase.js; keep the two identical.
+    const STORE_UNREACHABLE: &str =
+        "Can't connect to the App Store. Check your internet connection and try again.";
+
+    #[derive(Clone, Copy, Default, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase", default)]
+    struct License {
+        owned: bool,
+        // 0 means the trial has never been started.
+        trial_start_ms: i64,
+        // trial_now()'s memory: the trial time last saved, and the device's
+        // clock at that moment.
+        last_seen_ms: i64,
+        last_clock_ms: i64,
+    }
+
+    fn now_ms() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+
+    fn license_file(app: &AppHandle) -> PathBuf {
+        crate::data_dir(app).join("license.json")
+    }
+
+    fn read_license(app: &AppHandle) -> License {
+        std::fs::read(license_file(app))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    // Best-effort: a cache that fails to write costs a round trip on the next
+    // launch, nothing more.
+    fn write_license(app: &AppHandle, lic: &License) {
+        if let Ok(json) = serde_json::to_vec_pretty(lic) {
+            let _ = std::fs::write(license_file(app), json);
+        }
+    }
+
+    // The trial's own clock. It moves forward with the device's clock but
+    // ignores the clock going back, and is never earlier than the start Apple
+    // recorded. With the plain clock, setting the date back would keep the
+    // trial running for ever.
+    fn trial_now(app: &AppHandle, trial_start_ms: i64) -> i64 {
+        let mut c = read_license(app);
+        let clock = now_ms();
+        let moved = if c.last_seen_ms == 0 {
+            clock
+        } else {
+            c.last_seen_ms + (clock - c.last_clock_ms).max(0)
+        };
+        let now = moved.max(trial_start_ms);
+        // Saved when the clock went back (the new clock is the base from now
+        // on), otherwise at most once a minute, since every file passes here.
+        if clock < c.last_clock_ms || now > c.last_seen_ms + 60_000 {
+            c.last_seen_ms = now;
+            c.last_clock_ms = clock;
+            write_license(app, &c);
+        }
+        now
+    }
+
+    // True only if the store actually knows the unlock product. StoreKit
+    // answers "not owned" for a product that does not exist, so only this
+    // check can tell "not bought" from "no answer".
+    async fn store_ready(app: &AppHandle) -> bool {
+        matches!(
+            app.iap()
+                .get_products(vec![UNLOCK_ID.to_string()], INAPP.to_string())
+                .await,
+            Ok(resp) if resp.products.iter().any(|p| p.product_id == UNLOCK_ID)
+        )
+    }
+
+    // Ask the store about both products and update the cache in place.
+    // Written only when both answers came back, so a failed read never
+    // overwrites a paying user's record with "nothing bought".
+    async fn refresh(app: &AppHandle) -> Result<License, String> {
+        let owned = app
+            .iap()
+            .get_product_status(UNLOCK_ID.to_string(), INAPP.to_string())
+            .await
+            .map_err(|e| e.to_string())?
+            .is_owned;
+        let trial = app
+            .iap()
+            .get_product_status(TRIAL_ID.to_string(), INAPP.to_string())
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut lic = read_license(app);
+        lic.owned = owned;
+        lic.trial_start_ms = if trial.is_owned { trial.purchase_time.unwrap_or(0) } else { 0 };
+        write_license(app, &lic);
+        remember(allowed(app, &lic));
+        Ok(lic)
+    }
+
+    // True when the user may convert. Blocked ONLY once a started trial has
+    // run out and nothing is owned; before the trial starts the purchase page
+    // covers the window instead. Fails OPEN when the store has never heard of
+    // the products or cannot be reached, so a paying user is never locked
+    // out by an outage.
+    pub async fn has_access(app: &AppHandle) -> bool {
+        if let Some(ok) = remembered() {
+            return ok;
+        }
+        // One question to the store at a time: the other files of a batch
+        // wait for its answer instead of each asking again.
+        let _turn = asking().lock().await;
+        if let Some(ok) = remembered() {
+            return ok;
+        }
+        let ok = tokio::time::timeout(STORE_WAIT, ask_access(app)).await.unwrap_or(true);
+        remember(ok);
+        ok
+    }
+
+    async fn ask_access(app: &AppHandle) -> bool {
+        if !store_ready(app).await {
+            return true;
+        }
+        match refresh(app).await {
+            Ok(lic) => allowed(app, &lic),
+            Err(_) => true,
+        }
+    }
+
+    fn allowed(app: &AppHandle, lic: &License) -> bool {
+        lic.owned
+            || !(lic.trial_start_ms > 0 && trial_now(app, lic.trial_start_ms) >= lic.trial_start_ms + TRIAL_MS)
+    }
+
+    // The gate's last answer, kept for a few minutes. Every file of a batch
+    // passes the gate, and StoreKit can take seconds per question (Job Yard,
+    // measured 2026-12-18), so asking for each file would hold the whole
+    // batch. Every fresh answer from the store (refresh, after a purchase, a
+    // restore or the app coming back) replaces it at once.
+    const ACCESS_FOR: Duration = Duration::from_secs(300);
+    // A store that does not answer in this time counts as unreachable, so the
+    // gate fails open instead of holding the batch.
+    const STORE_WAIT: Duration = Duration::from_secs(10);
+    static ACCESS: std::sync::Mutex<Option<(Instant, bool)>> = std::sync::Mutex::new(None);
+
+    fn asking() -> &'static tauri::async_runtime::Mutex<()> {
+        static ASKING: OnceLock<tauri::async_runtime::Mutex<()>> = OnceLock::new();
+        ASKING.get_or_init(|| tauri::async_runtime::Mutex::new(()))
+    }
+
+    fn remembered() -> Option<bool> {
+        match *ACCESS.lock().ok()? {
+            Some((at, ok)) if at.elapsed() < ACCESS_FOR => Some(ok),
+            _ => None,
+        }
+    }
+
+    fn remember(ok: bool) {
+        if let Ok(mut a) = ACCESS.lock() {
+            *a = Some((Instant::now(), ok));
+        }
+    }
+
+    pub async fn status(app: &AppHandle) -> Status {
+        // Not ready, or ready but unreachable a moment later: hand back the
+        // cache and say it is only the cache.
+        let fresh = if store_ready(app).await { refresh(app).await.ok() } else { None };
+        let (lic, store_ready) = match fresh {
+            Some(lic) => (lic, true),
+            None => (read_license(app), false),
+        };
+        let now_ms = if lic.trial_start_ms > 0 { trial_now(app, lic.trial_start_ms) } else { now_ms() };
+        Status {
+            owned: lic.owned,
+            pending: false,
+            trial_start_ms: lic.trial_start_ms,
+            now_ms,
+            store_ready,
+            setup: false,
+        }
+    }
+
+    // The unlock price as the store formats it for this user's country.
+    pub async fn price(app: &AppHandle) -> Result<String, String> {
+        let resp = app
+            .iap()
+            .get_products(vec![UNLOCK_ID.to_string()], INAPP.to_string())
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(resp
+            .products
+            .into_iter()
+            .find(|p| p.product_id == UNLOCK_ID)
+            .and_then(|p| p.formatted_price)
+            .unwrap_or_default())
+    }
+
+    async fn purchase(app: &AppHandle, id: &str) -> Result<(), String> {
+        app.iap()
+            .purchase(PurchaseRequest {
+                product_id: id.to_string(),
+                product_type: INAPP.to_string(),
+                options: None,
+            })
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    // The start is read back off the store rather than stamped here, so it is
+    // the Apple-ID-bound one.
+    pub async fn start_trial(app: &AppHandle) -> Result<i64, String> {
+        purchase(app, TRIAL_ID).await?;
+        let lic = refresh(app).await.map_err(|_| STORE_UNREACHABLE.to_string())?;
+        Ok(lic.trial_start_ms)
+    }
+
+    pub async fn buy(app: &AppHandle) -> Result<bool, String> {
+        purchase(app, UNLOCK_ID).await?;
+        let lic = refresh(app).await.map_err(|_| STORE_UNREACHABLE.to_string())?;
+        Ok(lic.owned)
+    }
+
+    // For a reinstall or a second device. Never trusts the cache: both
+    // answers come back from Apple through the same refresh the gate uses. If
+    // Apple does not answer it is an error, never a quiet success.
+    pub async fn restore(app: &AppHandle) -> Result<bool, String> {
+        app.iap()
+            .restore_purchases(INAPP.to_string())
+            .await
+            .map_err(|_| STORE_UNREACHABLE.to_string())?;
+        if !store_ready(app).await {
+            return Err(STORE_UNREACHABLE.to_string());
+        }
+        let lic = refresh(app).await.map_err(|_| STORE_UNREACHABLE.to_string())?;
+        Ok(lic.owned)
     }
 }

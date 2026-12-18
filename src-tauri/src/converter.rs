@@ -637,7 +637,8 @@ pub(crate) fn build_ffmpeg_args(input: &str, output: &str, opt: &ConversionOptio
             if !preset.is_empty() && !is_hw_encoder(&vcodec_final) && vcodec_final != "h264_mf" && !vcodec_final.ends_with("_mediacodec") {
                 args.push("-preset".into());
                 args.push(preset.clone());
-            } else if is_hw_encoder(&vcodec_final) {
+            } else if is_hw_encoder(&vcodec_final) && !vcodec_final.contains("_videotoolbox") {
+                // Apple's encoder has no presets at all.
                 // hw encoders use different preset names; map common ones
                 if let Some(preset) = &opt.preset {
                     let mapped = match preset.as_str() {
@@ -677,8 +678,11 @@ pub(crate) fn build_ffmpeg_args(input: &str, output: &str, opt: &ConversionOptio
                 args.push("-quality".into());
                 args.push(q.to_string());
             }
-        } else if vcodec_final.ends_with("_mediacodec") && opt.video_bitrate_kbps.unwrap_or(0) == 0 {
-            // The phone's own encoder has no CRF either: a bitrate stands in,
+        } else if (vcodec_final.ends_with("_mediacodec") || vcodec_final.ends_with("_videotoolbox"))
+            && opt.video_bitrate_kbps.unwrap_or(0) == 0
+        {
+            // The phone's own encoder has no CRF either, nor has Apple's on an
+            // Intel Mac: a bitrate stands in,
             // 5 Mbit/s for 1080p H.264 at CRF 23, doubling for every 5 steps
             // down, scaled by the picture's size; H.265 needs about 60% of it.
             if let Some(crf) = opt.crf {
@@ -891,15 +895,20 @@ pub(crate) fn uses_hw_encoder(opt: &ConversionOptions) -> bool {
 
 /// The FFmpeg that ships with the app is the LGPL build, which has no x264 or
 /// x265. When the encoder asked for is missing, Windows' own H.264 encoder
-/// (h264_mf) takes its place, on Android the phone's own (h264_mediacodec),
-/// then OpenH264. H.264 plays on every iPhone too.
+/// (h264_mf) takes its place, on Android the phone's own (h264_mediacodec), on
+/// the Mac Apple's (h264_videotoolbox), then OpenH264. H.264 plays on every
+/// iPhone too.
 pub(crate) fn usable_encoder(name: &str) -> String {
-    // A phone asked for H.265 keeps H.265: its own HEVC encoder.
-    if name == "libx265" && !has_encoder_sync(name) && has_encoder_sync("hevc_mediacodec") {
-        return "hevc_mediacodec".to_string();
+    // A phone or a Mac asked for H.265 keeps H.265: its own HEVC encoder.
+    if name == "libx265" && !has_encoder_sync(name) {
+        for alt in ["hevc_mediacodec", "hevc_videotoolbox"] {
+            if has_encoder_sync(alt) {
+                return alt.to_string();
+            }
+        }
     }
     if (name == "libx264" || name == "libx265") && !has_encoder_sync(name) {
-        for alt in ["h264_mf", "h264_mediacodec", "libopenh264"] {
+        for alt in ["h264_mf", "h264_mediacodec", "h264_videotoolbox", "libopenh264"] {
             if has_encoder_sync(alt) {
                 return alt.to_string();
             }

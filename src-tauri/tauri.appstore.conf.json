@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["app"],
+    "macOS": {
+      "entitlements": "entitlements.appstore.plist",
+      "files": {
+        "embedded.provisionprofile": "embedded.provisionprofile",
+        "MacOS/ffmpeg": "../vendor/ffmpeg/mac/ffmpeg",
+        "MacOS/ffprobe": "../vendor/ffmpeg/mac/ffprobe",
+        "Resources/FFmpeg-LICENSE.txt": "../vendor/ffmpeg/mac/LICENSE.txt"
+      },
+      "bundleVersion": "1",
+      "minimumSystemVersion": "13.0"
+    }
+  }
+}

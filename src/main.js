@@ -5,13 +5,49 @@ const dialog = window.__TAURI__.dialog;
 // folders, choosing an output folder, hardware encoders) and picks and opens
 // files through the phone's own screens.
 const IS_ANDROID = /Android/i.test(navigator.userAgent);
+// The Mac App Store build: FFmpeg ships inside the app, the coffee link is
+// gone (Guideline 3.1.1), only Apple's hardware encoder is offered, and the
+// folders the user picks are remembered past a restart (the sandbox forgets
+// them otherwise).
+const IS_MAC = !IS_ANDROID && /Macintosh/i.test(navigator.userAgent);
+if (IS_MAC) {
+  document.querySelectorAll('.not-mac').forEach((el) => el.remove());
+  document.querySelectorAll('[data-mac-placeholder]').forEach((el) => { el.placeholder = el.dataset.macPlaceholder; });
+  // The Mac's FFmpeg has no x264/x265: Apple's own encoder makes these.
+  document.querySelector('option[value="libx264"]').textContent = 'H.264';
+  document.querySelector('option[value="libx265"]').textContent = 'H.265 / HEVC';
+  document.getElementById('linkCoffee').remove();
+  // The Mac's footer: four links through the support site, no bars.
+  const links = document.querySelector('.footer-links');
+  links.classList.add('mac-links');
+  links.querySelectorAll('.sep').forEach((el) => el.remove());
+  const issue = document.getElementById('linkIssue');
+  const disc = document.createElement('a');
+  disc.id = 'linkDiscussions';
+  disc.href = '#';
+  disc.dataset.i18n = 'footer.discussions';
+  disc.textContent = 'Discussions';
+  issue.after(disc);
+  document.getElementById('linkFeedback').dataset.i18n = 'footer.featureRequest';
+  // The sandbox only lets the app write to a folder the user picked with
+  // Browse (or ~/Movies), so the folder fields are filled by Browse alone.
+  ['outputDir', 'defaultOutputDir'].forEach((id) => { document.getElementById(id).readOnly = true; });
+}
+const SUPPORT = 'https://support.eeriegoesd.com';
+// Only the folders the user picked can be reached again after a restart.
+function rememberFolder(path) {
+  if (IS_MAC && path) invoke('remember_folder', { path }).catch((e) => dlog('warn', 'Could not keep access to ' + path + ': ' + e));
+}
 // The phone has no sidebar: the language flags sit in the title row beside
 // the theme switch.
 if (IS_ANDROID) {
   const title = document.querySelector('.app-title');
   title.insertBefore(document.getElementById('langSwitcher'), document.getElementById('themeToggle'));
   document.querySelector('#emptyState p').innerHTML = 'Tap <strong>Add Files</strong> to pick videos, music or pictures.';
-  // The phone's FFmpeg is built under the LGPLv2.1.
+}
+// The phone's and the Mac's FFmpeg are built under the LGPLv2.1
+// (scripts/android-ffmpeg, scripts/mac-ffmpeg).
+if (IS_ANDROID || IS_MAC) {
   document.getElementById('ffmpegLicenseLine').firstChild.textContent = 'This software uses code of FFmpeg licensed under the LGPLv2.1. ';
 }
 // Opens a finished file: on Android in the phone's app for it (from
@@ -51,6 +87,7 @@ const I18N = {
     'toggle.deinterlace': 'Deinterlace', 'toggle.noAudio': 'No audio',
     'footer.madeBy': 'Made by', 'footer.support': 'Support This Project',
     'footer.report': 'Report Issue', 'footer.suggest': 'Suggest Feature',
+    'footer.discussions': 'Discussions', 'footer.featureRequest': 'Feature Request',
     'footer.running': '{n} running', 'footer.queued': '{n} queued', 'footer.completed': '{n} completed',
     'footer.saved': 'Saved {size}', 'footer.added': 'Added {size}',
     'trim.in': 'IN', 'trim.out': 'OUT', 'trim.length': 'Trimmed length',
@@ -110,6 +147,7 @@ const I18N = {
     'toggle.deinterlace': 'Desentrelaçar', 'toggle.noAudio': 'Sem áudio',
     'footer.madeBy': 'Feito por', 'footer.support': 'Apoia este projeto',
     'footer.report': 'Reportar problema', 'footer.suggest': 'Sugerir funcionalidade',
+    'footer.discussions': 'Discussões', 'footer.featureRequest': 'Pedir funcionalidade',
     'footer.running': '{n} a converter', 'footer.queued': '{n} em fila', 'footer.completed': '{n} concluídos',
     'footer.saved': 'Poupado {size}', 'footer.added': 'Adicionado {size}',
     'trim.in': 'IN', 'trim.out': 'OUT', 'trim.length': 'Duração após corte',
@@ -430,10 +468,11 @@ document.querySelectorAll('.nav-item').forEach(item => {
 
 // Footer links
 $('#linkEerie').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://eeriegoesd.com'); });
-$('#linkCoffee').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://buymeacoffee.com/eeriegoesd'); });
-$('#linkIssue').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://github.com/EerieGoesD/format-reaper/issues/new?template=bug-report.md'); });
+if (!IS_MAC) $('#linkCoffee').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://buymeacoffee.com/eeriegoesd'); });
+$('#linkIssue').addEventListener('click', (e) => { e.preventDefault(); openUrl(IS_MAC ? SUPPORT + '/report-issue/format-reaper' : 'https://github.com/EerieGoesD/format-reaper/issues/new?template=bug-report.md'); });
+if (IS_MAC) $('#linkDiscussions').addEventListener('click', (e) => { e.preventDefault(); openUrl(SUPPORT + '/community/format-reaper'); });
 $('#linkFfmpegSource').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://eeriegoesd.com/ffmpeg/'); });
-$('#linkFeedback').addEventListener('click', (e) => { e.preventDefault(); openUrl('https://github.com/EerieGoesD/format-reaper/issues/new?template=suggest-feature.md'); });
+$('#linkFeedback').addEventListener('click', (e) => { e.preventDefault(); openUrl(IS_MAC ? SUPPORT + '/suggest-feature/format-reaper' : 'https://github.com/EerieGoesD/format-reaper/issues/new?template=suggest-feature.md'); });
 
 async function openUrl(url) {
   try {
@@ -498,19 +537,27 @@ function updateDebugVisibility() {
 }
 updateDebugVisibility();
 
+// Small icons drawn as shapes, never emoji or text characters.
+const ICON_FOLDER = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M1.75 4.25a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.75h5a1.5 1.5 0 0 1 1.5 1.5v5.75a1.5 1.5 0 0 1-1.5 1.5H3.25a1.5 1.5 0 0 1-1.5-1.5z"/></svg>';
+const REVEAL_LABEL = IS_MAC ? 'Show in Finder' : 'Show in folder';
+const ICON_CROSS = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>';
+
 // ── Theme ──
+const SUN_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.06 1.06M11.54 11.54l1.06 1.06M3.4 12.6l1.06-1.06M11.54 4.46l1.06-1.06"/></svg>';
+const MOON_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1z"/></svg>';
 let currentTheme = localStorage.getItem('fr_theme') === 'light' ? 'light' : 'dark';
 
 function applyTheme(theme) {
   currentTheme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', currentTheme);
   localStorage.setItem('fr_theme', currentTheme);
-  if (IS_ANDROID) invoke('set_window_theme', { theme: currentTheme }).catch(() => {});
+  if (IS_ANDROID || IS_MAC) invoke('set_window_theme', { theme: currentTheme }).catch(() => {});
   const btn = $('#themeToggle');
   if (btn) {
     // The icon shows the theme you would switch TO, same as NoteStash.
-    btn.textContent = currentTheme === 'dark' ? '☀' : '☾';
+    btn.innerHTML = currentTheme === 'dark' ? SUN_SVG : MOON_SVG;
     btn.title = currentTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+    btn.setAttribute('aria-label', btn.title);
   }
 }
 applyTheme(currentTheme);
@@ -527,7 +574,7 @@ function applySidebar(open) {
   if (bar) bar.classList.toggle('collapsed', !sidebarOpen);
   localStorage.setItem('fr_sidebar', sidebarOpen ? 'open' : 'closed');
   const btn = $('#sidebarToggle');
-  if (btn) btn.title = sidebarOpen ? 'Hide sidebar' : 'Show sidebar';
+  if (btn) { btn.title = sidebarOpen ? 'Hide sidebar' : 'Show sidebar'; btn.setAttribute('aria-label', btn.title); }
 }
 applySidebar(sidebarOpen);
 $('#sidebarToggle').addEventListener('click', () => applySidebar(!sidebarOpen));
@@ -1002,9 +1049,14 @@ addFolderBtn.addEventListener('click', async () => {
   try {
     const folder = await dialog.open({ directory: true, multiple: false });
     if (typeof folder === 'string') {
-      // Tauri can't list folder contents from JS directly; the user can drag-drop instead.
-      toast('Folder added', 'Drag-and-drop the files from the folder, or add files individually.', 'info');
-      dlog('warn', 'Folder picker chosen; folder listing not yet wired up: ' + folder);
+      const files = await invoke('list_media_files', { path: folder });
+      if (!files.length) {
+        toast('No media files', 'That folder has no video, audio or image files.', 'warn');
+        return;
+      }
+      files.sort((a, b) => a.path.localeCompare(b.path));
+      for (const f of files) await addFileToQueue(f.path);
+      dlog('info', `Added ${files.length} file(s) from ${folder}`);
     }
   } catch (e) {
     dlog('error', 'Folder pick failed: ' + e);
@@ -1015,6 +1067,7 @@ browseDirBtn.addEventListener('click', async () => {
   try {
     const folder = await dialog.open({ directory: true, multiple: false });
     if (typeof folder === 'string') {
+      rememberFolder(folder);
       outputDirInput.value = folder;
       settings.outputDir = folder;
       localStorage.setItem('fr_outputDir', folder);
@@ -1061,6 +1114,13 @@ async function addFileToQueue(filePath) {
   const filename = basename(filePath);
   const guessedKind = classifyExt(filename);
   if (guessedKind === 'unknown') {
+    // A folder dropped on the window: add the media files inside it.
+    const inside = await invoke('list_media_files', { path: filePath }).catch(() => null);
+    if (inside && inside.length) {
+      inside.sort((a, b) => a.path.localeCompare(b.path));
+      for (const f of inside) await addFileToQueue(f.path);
+      return;
+    }
     dlog('warn', `Unknown file extension, ignoring: ${filename}`);
     toast('Unsupported file', filename, 'warn');
     return;
@@ -1516,6 +1576,8 @@ convertAllBtn.addEventListener('click', async () => {
       job.status = 'Failed';
       job.error = String(e);
       dlog('error', `Failed to queue: ${e}`);
+      // The trial ran out while the app was open: show the purchase page.
+      if (window.frLicenseCheck && /free trial has ended/i.test(String(e))) window.frLicenseCheck();
     }
   }
   renderJobs();
@@ -1616,10 +1678,10 @@ function renderJobHTML(job) {
     speedEta = `<span class="dl-savings${cls}">${delta <= 0 ? '−' : '+'}${Math.abs(delta).toFixed(1)}%</span>`;
   }
   const actions = job.status === 'Running' || job.status === 'Queued'
-    ? `<button class="btn-icon" data-action="cancel" title="Cancel">✕</button>`
-    : `<button class="btn-icon" data-action="remove" title="Remove">✕</button>`;
+    ? `<button class="btn-icon" data-action="cancel" title="Cancel" aria-label="Cancel">${ICON_CROSS}</button>`
+    : `<button class="btn-icon" data-action="remove" title="Remove" aria-label="Remove">${ICON_CROSS}</button>`;
   const revealBtn = job.status === 'Completed'
-    ? `<button class="btn-icon" data-action="reveal" title="Reveal in folder">📁</button>`
+    ? `<button class="btn-icon" data-action="reveal" title="${REVEAL_LABEL}" aria-label="${REVEAL_LABEL}">${ICON_FOLDER}</button>`
     : '';
   const errorBox = job.error ? `<div class="dl-error">${escapeHtml(job.error)}</div>` : '';
   const outName = job.outputPath ? basename(job.outputPath) : `(${formatSelect.value})`;
@@ -2305,7 +2367,7 @@ function renderHistory() {
         </div>
       </div>
       <div class="history-actions">
-        ${h.outputPath && h.status === 'Completed' ? `<button class="history-open-folder" data-act="reveal" title="Show in folder">📁</button>` : ''}
+        ${h.outputPath && h.status === 'Completed' ? `<button class="history-open-folder" data-act="reveal" title="${REVEAL_LABEL}" aria-label="${REVEAL_LABEL}">${ICON_FOLDER}</button>` : ''}
         <button class="history-redo" data-act="redo">Redo</button>
       </div>
     `;
@@ -2400,6 +2462,7 @@ $('#browseDefaultBtn').addEventListener('click', async () => {
   try {
     const folder = await dialog.open({ directory: true });
     if (typeof folder === 'string') {
+      rememberFolder(folder);
       settings.outputDir = folder;
       localStorage.setItem('fr_outputDir', folder);
       $('#defaultOutputDir').value = folder;
@@ -2450,13 +2513,13 @@ async function checkFfmpegEnv(silent = false) {
   info.style.color = '';
 
   if (has) {
-    ffmpegStatus.className = 'ffmpeg-status ok';
+    ffmpegStatus.classList.remove('missing'); ffmpegStatus.classList.add('ok');
     ffmpegStatus.appendChild(document.createTextNode(t('status.ffmpegOk')));
     info.appendChild(document.createTextNode(t('status.ffmpegOk') + '.'));
     dlog('info', 'FFmpeg detected on PATH');
     if (!silent) toast('FFmpeg detected', 'ffmpeg and ffprobe are reachable.', 'success', 3000);
   } else {
-    ffmpegStatus.className = 'ffmpeg-status missing';
+    ffmpegStatus.classList.remove('ok'); ffmpegStatus.classList.add('missing');
     ffmpegStatus.appendChild(document.createTextNode(t('status.ffmpegMissingPrefix')));
     ffmpegStatus.appendChild(makeFfmpegLink(t('install.link')));
     info.style.color = 'var(--danger)';
@@ -2710,6 +2773,7 @@ $('#watchAddBtn').addEventListener('click', async () => {
   try {
     const folder = await dialog.open({ directory: true, multiple: false });
     if (typeof folder !== 'string') return;
+    rememberFolder(folder);
     const preset = $('#watchPresetSelect').value;
     if (!preset) { toast('Pick a preset', 'Choose a preset before adding the folder.', 'warn'); return; }
     const existing = loadWatchFolders();
@@ -2804,3 +2868,72 @@ init();
 refreshWatchPresetSelect();
 renderWatchFolders();
 applyLanguage(currentLang);
+
+// ── The Mac: the usage line, the alert, full screen ──
+if (IS_MAC) {
+  // "v1.0.2 | CPU: 0.3% | RAM: 0.4% | Cache: 1 KB" at the left of the footer.
+  // One switch in Settings hides the three readings; the version stays.
+  let cpuStr = '', ramStr = '', cacheStr = '';
+  let metricsOn = localStorage.getItem('fr_metricsOn') !== '0';
+  let usageTimer = null;
+  const fmtBytes = (n) => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB';
+  function paintUsage() {
+    const parts = [];
+    if (metricsOn) {
+      if (cpuStr && cpuStr !== 'n/a') parts.push('CPU: ' + cpuStr);
+      if (ramStr && ramStr !== 'n/a') parts.push('RAM: ' + ramStr);
+      if (cacheStr) parts.push('Cache: ' + cacheStr);
+    }
+    $('#footerUsage').textContent = parts.length ? '| ' + parts.join(' | ') : '';
+  }
+  function refreshUsage() {
+    invoke('usage').then(([cpu, ram]) => { cpuStr = cpu; ramStr = ram; paintUsage(); }).catch(() => {});
+  }
+  function refreshCache() {
+    invoke('cache_size').then((n) => { cacheStr = fmtBytes(Number(n) || 0); paintUsage(); }).catch(() => {});
+  }
+  function applyMetrics(on) {
+    metricsOn = on;
+    localStorage.setItem('fr_metricsOn', on ? '1' : '0');
+    $('#metricsCheck').classList.toggle('on', on);
+    clearInterval(usageTimer);
+    usageTimer = null;
+    if (!on) { cpuStr = ''; ramStr = ''; cacheStr = ''; }
+    paintUsage();
+    if (on) {
+      refreshUsage();
+      refreshCache();
+      usageTimer = setInterval(() => { refreshUsage(); refreshCache(); }, 2000);
+    }
+  }
+  $('#metricsToggle').addEventListener('click', () => applyMetrics(!metricsOn));
+  applyMetrics(metricsOn);
+
+  // Entering full screen can leave the new area unpainted until something
+  // forces a redraw; force it whenever the window size changes.
+  let repaintQueued = false;
+  window.addEventListener('resize', () => {
+    if (repaintQueued) return;
+    repaintQueued = true;
+    requestAnimationFrame(() => {
+      const app = document.getElementById('app');
+      app.style.display = 'none';
+      void app.offsetHeight;
+      app.style.display = '';
+      repaintQueued = false;
+    });
+  });
+}
+
+// A message and OK, on top of everything (the Mac's Restore Purchases in
+// Settings answers here). OK and Esc close it.
+function showAlert(words) {
+  $('#alertText').textContent = words;
+  $('#alertScrim').hidden = false;
+  $('#alertOk').focus();
+}
+function closeAlert() { $('#alertScrim').hidden = true; }
+$('#alertOk').addEventListener('click', closeAlert);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#alertScrim').hidden) { e.preventDefault(); e.stopPropagation(); closeAlert(); }
+}, true);

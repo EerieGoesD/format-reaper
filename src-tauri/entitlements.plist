@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The Mac App Store only takes sandboxed apps. -->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+
+	<!-- The App Store for the trial and purchase. The sandboxed webview also
+	     needs it to open a window at all. Do not remove. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+
+	<!-- The files and folders the user picks or drops on the window. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+
+	<!-- The default output folder, ~/Movies. -->
+	<key>com.apple.security.assets.movies.read-write</key>
+	<true/>
+
+	<!-- Remembers the output folder and the watched folders the user picked,
+	     so they still work after the app is opened again. -->
+	<key>com.apple.security.files.bookmarks.app-scope</key>
+	<true/>
+</dict>
+</plist>

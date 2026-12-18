@@ -33,3 +33,9 @@ vendor/ffmpeg/
 src-tauri/gen/android/huawei/src/main/assets/agconnect-services.json
 src-tauri/gen/android/huawei/src/main/AndroidManifest.xml
 src-tauri/gen/android/huawei/iap-public-key.txt
+
+# Mac App Store build: the provisioning profile and any Apple key stay out of git.
+*.provisionprofile
+*.mobileprovision
+*.p8
+*.p12

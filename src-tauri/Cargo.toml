@@ -36,6 +36,16 @@ jni = "0.21"
 ureq = "3"
 sha2 = "0.10"
 
+# Mac App Store: the trial and the purchase through StoreKit, the usage line
+# (libc), the folders the user picked kept across launches (NSURL
+# bookmarks), and the window's size and place remembered.
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-iap = "0.9"
+tauri-plugin-window-state = "2"
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSURL", "NSData", "NSString", "NSError", "NSArray"] }
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

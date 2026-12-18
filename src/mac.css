@@ -1,0 +1,111 @@
+/* =========================================================================
+   THE MAC APP STORE VERSION (html.mac, set by platform.js)
+   The Mac's own font, the trial bar, the purchase page in two columns
+   (app-related/apple/paywall_layout.txt section 6), the alert, the usage
+   line in the footer. Nothing here applies on Windows or Android.
+   ========================================================================= */
+.mac-only { display: none; }
+html.mac .mac-only:not([hidden]) { display: flex; }
+html.mac .setting-group.mac-only:not([hidden]) { display: flex; }
+html.mac .footer-usage.mac-only:not(:empty) { display: inline; }
+html.mac .mac-hide { display: none !important; }
+
+html.mac {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --muted: var(--text-dim);
+  --accent-light: var(--accent-h);
+  --accent-soft: rgba(99, 102, 241, 0.12);
+  --accent-line: rgba(99, 102, 241, 0.35);
+  --elevated: var(--surface2);
+  --track-edge: var(--border);
+}
+html.mac body { font-family: var(--font); }
+html.mac button { cursor: default; }
+
+.setting-hint { font-size: 12px; color: var(--text-dim); }
+
+/* The trial bar: text left, the button right at its label's width. */
+.trial-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  flex-shrink: 0;
+  padding: 7px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px; font-weight: 500; color: var(--text);
+}
+.trial-bar[hidden] { display: none; }
+.trial-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trial-bar .btn { flex: 0 0 auto; height: 30px; padding: 0 14px; border-radius: 15px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.trial-bar .btn:disabled { opacity: 0.6; }
+
+/* The usage line, left of the footer beside the version. */
+.footer-usage { font-size: 11px; color: var(--text-dim); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+html.mac .footer-stats { min-width: 0; gap: 6px; }
+
+/* The alert: the message and OK, on top of everything. */
+.alert-scrim {
+  position: fixed; inset: 0; z-index: 500;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+  animation: fade-in 0.15s ease;
+}
+.alert-scrim[hidden] { display: none; }
+.alert-box {
+  width: 320px; max-width: calc(100vw - 40px);
+  padding: 20px; border-radius: 14px;
+  background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  display: flex; flex-direction: column; gap: 16px;
+}
+.alert-text { font-size: 14px; line-height: 1.45; color: var(--text); }
+.alert-ok { align-self: flex-end; min-width: 88px; height: 32px; padding: 0 16px; }
+
+/* The purchase page in a Mac window: two columns side by side. */
+.buy-price {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 16px 18px; border-radius: 16px;
+  background: var(--accent-soft); border: 2px solid var(--accent);
+  text-align: center;
+}
+.buy-price-plan { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-h); }
+.buy-price strong { font-size: 30px; font-weight: 700; line-height: 1.15; color: var(--text); }
+.buy-price-paid { font-size: 13px; color: var(--text-dim); }
+.buy-page.mac { overflow-y: auto; }
+.buy-mac {
+  display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 380px); gap: 56px;
+  justify-content: center; align-items: center;
+  min-height: 100%; padding: 48px 32px 40px;
+}
+.buy-mac-left, .buy-mac-right { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.buy-mac-left { align-items: center; text-align: center; }
+.buy-mac-left .buy-benefits { align-self: stretch; margin-top: 8px; }
+.buy-mac-right { position: relative; }
+.buy-mac-right .buy-msg { position: absolute; top: 100%; left: 0; right: 0; min-height: 0; margin: 8px 0 0; }
+.buy-mac-right .buy-small { margin: -4px 0 0; }
+.buy-mac-right .buy-restore { align-self: center; margin-top: -6px; height: 36px; }
+.buy-page.mac .buy-close { position: absolute; top: 12px; left: 12px; width: 30px; height: 30px; border-radius: 8px; }
+.buy-page.mac .buy-close:hover { background: var(--surface2); color: var(--text); }
+.buy-page.mac .buy-main:hover:not(:disabled) { background: var(--accent-h); }
+.buy-page.mac .buy-restore:hover:not(:disabled) { color: var(--text); }
+.buy-page.mac button { cursor: default; }
+@media (max-width: 800px) {
+  .buy-mac { gap: 28px; padding-left: 24px; padding-right: 24px; }
+  .buy-page.mac .buy-benefits li { font-size: 13.5px; }
+}
+@media (max-height: 600px) {
+  .buy-mac { padding-top: 36px; padding-bottom: 16px; }
+}
+
+/* The Mac's footer links: four, 16px apart, no bars; one grey, one accent. */
+.footer-links.mac-links { gap: 16px; }
+.footer-links.mac-links a#linkIssue,
+.footer-links.mac-links a#linkDiscussions,
+.footer-links.mac-links a#linkFeedback { color: var(--text-dim); }
+.footer-links.mac-links a#linkIssue:hover,
+.footer-links.mac-links a#linkDiscussions:hover,
+.footer-links.mac-links a#linkFeedback:hover { color: var(--accent-h); }
+.footer-links.mac-links a#linkEerie:hover { color: var(--text); }
+.footer-links.mac-links > span[data-i18n="footer.madeBy"] { margin-right: -12px; }
+/* "Saved 2.1 GB" follows the usage line, with the same bar between. */
+html.mac #footerSaved:not(:empty)::before { content: "| "; }

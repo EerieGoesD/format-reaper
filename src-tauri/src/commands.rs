@@ -130,6 +130,12 @@ pub async fn get_default_output_dir(app: AppHandle) -> Result<String, String> {
     return Ok(crate::android_files::work_dir(&app).to_string_lossy().to_string());
     #[cfg(not(target_os = "android"))]
     let _ = &app;
+    // The Mac App Store version: the real ~/Movies (the sandbox's own home
+    // is the app's container), which the app may always write to.
+    #[cfg(target_os = "macos")]
+    if let Some(home) = crate::mac::real_home() {
+        return Ok(home.join("Movies").to_string_lossy().to_string());
+    }
     #[cfg(not(target_os = "android"))]
     dirs_next::video_dir()
         .or_else(dirs_next::document_dir)
@@ -155,9 +161,7 @@ pub async fn show_in_folder(path: String) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .arg(folder.to_string_lossy().to_string())
-            .spawn()
+        tauri_plugin_opener::open_path(folder.to_string_lossy().to_string(), None::<&str>)
             .map_err(|e| format!("Failed to open Finder: {}", e))?;
     }
     #[cfg(target_os = "linux")]
@@ -812,11 +816,11 @@ pub async fn open_with_default_app(path: String) -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("Failed to open file: {}", e))?;
     }
+    // Through the Mac's own file opener: a program started from inside the
+    // sandbox could not hand the file to another app.
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .arg(p.to_string_lossy().to_string())
-            .spawn()
+        tauri_plugin_opener::open_path(p.to_string_lossy().to_string(), None::<&str>)
             .map_err(|e| format!("Failed to open file: {}", e))?;
     }
     #[cfg(target_os = "linux")]
@@ -845,10 +849,7 @@ pub async fn reveal_file(path: String) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
-            .arg("-R")
-            .arg(p.to_string_lossy().to_string())
-            .spawn()
+        tauri_plugin_opener::reveal_item_in_dir(&p)
             .map_err(|e| format!("Failed to open Finder: {}", e))?;
     }
     #[cfg(target_os = "linux")]

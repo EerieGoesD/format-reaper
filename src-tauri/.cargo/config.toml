@@ -1,0 +1,3 @@
+# StoreKit 2 (the Mac App Store trial and purchase) needs macOS 13.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.0"

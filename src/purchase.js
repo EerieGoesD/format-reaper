@@ -299,3 +299,315 @@
   }
   initLicensing();
 })();
+
+/* =========================================================================
+   THE MAC APP STORE VERSION: 7 days free, then one App Store purchase
+   (app-related/apple/free_trial_model.txt and paywall_layout.txt). Two
+   non-consumables: the $0 trial and the unlock. While the store has not
+   answered, nothing is locked and the trial bar offers the purchase.
+   ========================================================================= */
+(function () {
+  if (!IS_MAC) return;
+  const byId = (id) => document.getElementById(id);
+  const APP_NAME = 'Format Reaper';
+  // MUST match TRIAL_MS in licensing.rs (mod apple).
+  const TRIAL_DAYS = 7;
+  const DAY_MS = 86400000;
+  const STOPS = 'converting your files';
+  // The same strings are in licensing.rs; keep them identical.
+  const STORE_UNREACHABLE = "Can't connect to the App Store. Check your internet connection and try again.";
+  const NOT_STORE_BUILD = 'Purchases only work in the App Store version of Format Reaper.';
+  const TRIAL_ENDED = 'Your free trial has ended. Buy Format Reaper to keep using it.';
+  const CANCEL_NOTE = 'Purchase canceled.';
+  const NOTHING_FOUND = 'No purchase found for this Apple ID.';
+  const START_LINE = 'Converts video, audio and pictures on your Mac.';
+  const AFTER_THAT = 'Converting files stops until you buy ' + APP_NAME + '.';
+  const BENEFITS = [
+    'Video, audio and image conversion',
+    'MP4, MP3, WebP, AVIF and more',
+    'Shrink a video to fit a size',
+    'Your files stay on your Mac',
+  ];
+  const MARK = '<svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/><path d="M3 11h18"/></svg>';
+  const CROSS = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+
+  let storeBuild = false;
+  let storeLive = false;
+  let owned = false;
+  let trialStartMs = 0;
+  let clockAhead = 0;
+  let unlockPrice = '';
+  let licBusy = false;
+  let licPreview = false;
+  let screen = ''; // "", "start", "paywall" or "offer"
+
+  const isUserCancel = (e) => /cancel/i.test(String(e || ''));
+  function friendlyStoreError(e) {
+    const s = String(e || '').replace(/^Error:\s*/, '');
+    if ([STORE_UNREACHABLE, NOT_STORE_BUILD, TRIAL_ENDED].includes(s)) return s;
+    if (/not ready|connect|network|unavailable|product not found|offline|internet/i.test(s)) return STORE_UNREACHABLE;
+    return 'The purchase did not go through. Try again.';
+  }
+  const trialLeftMs = () => trialStartMs + TRIAL_DAYS * DAY_MS - (Date.now() + clockAhead);
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const msgLine = () => document.querySelector('#buyPage .buy-msg');
+  function note(line, words) {
+    if (!line) return showAlert(words);
+    line.textContent = words;
+    line.classList.add('note');
+  }
+  function error(line, words) {
+    if (!line) return showAlert(words);
+    line.textContent = words;
+    line.classList.remove('note');
+  }
+
+  // Owning it, or being inside the seven days, leaves the app open. Never
+  // having started shows the start page; a trial that has run out shows the
+  // paywall. The trial bar is the one place to buy while the app is open.
+  function computeAccessAndUI() {
+    const bar = byId('trialBar'), text = byId('trialText'), buy = byId('trialBuy');
+    if (!storeBuild || owned) {
+      bar.hidden = true;
+      if (screen) closeBuyPage();
+      return;
+    }
+    if (!storeLive) {
+      if (screen && screen !== 'offer') closeBuyPage();
+      text.textContent = APP_NAME + ' is a one-time purchase';
+      buy.textContent = 'Buy ' + APP_NAME;
+      buy.onclick = openOffer;
+      bar.hidden = !!screen;
+      return;
+    }
+    if (trialStartMs > 0) {
+      const left = trialLeftMs();
+      if (left > 0) {
+        if (screen && screen !== 'offer') closeBuyPage();
+        const days = Math.max(1, Math.ceil(left / DAY_MS));
+        text.textContent = days === 1 ? '1 day left in your free trial' : days + ' days left in your free trial';
+        buy.textContent = unlockPrice ? 'Buy for ' + unlockPrice : 'Buy';
+        buy.onclick = () => buyUnlock(null);
+        bar.hidden = !!screen;
+        return;
+      }
+      bar.hidden = true;
+      showBuyPage('paywall');
+      return;
+    }
+    bar.hidden = true;
+    showBuyPage('start');
+  }
+
+  function applyStatus(s) {
+    storeLive = !!(s && s.storeReady);
+    if (!storeLive) return;
+    owned = !!s.owned;
+    trialStartMs = Number(s.trialStartMs) || 0;
+    clockAhead = Math.max(0, (Number(s.nowMs) || 0) - Date.now());
+  }
+
+  // Asks the store again. A thrown answer counts as no answer.
+  async function refreshStore() {
+    try { applyStatus(await invoke('iap_status')); } catch { storeLive = false; }
+    if (storeLive || !unlockPrice) unlockPrice = (await invoke('iap_price').catch(() => '')) || unlockPrice;
+  }
+
+  function showBuyPage(kind) {
+    const page = byId('buyPage');
+    if (screen === kind && !page.hidden && kind !== 'offer') return;
+    screen = kind;
+    const price = unlockPrice;
+    closeAlert();
+
+    const icon = el('div', 'buy-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = MARK;
+    const title = el('h2', 'buy-title', kind === 'start' ? APP_NAME : kind === 'paywall' ? 'Your free trial has ended' : 'Buy ' + APP_NAME);
+    title.id = 'buyTitle';
+    const line = el('p', 'buy-line', (kind === 'start' ? START_LINE : 'Buy ' + APP_NAME + ' to keep ' + STOPS + '.') + (price ? '' : ' You pay once.'));
+    const benefits = el('ul', 'buy-benefits');
+    BENEFITS.forEach((b) => benefits.appendChild(el('li', '', b)));
+
+    let priceBox = null;
+    if (price) {
+      priceBox = el('div', 'buy-price');
+      priceBox.append(el('span', 'buy-price-plan', 'Lifetime'), el('strong', '', price), el('span', 'buy-price-paid', 'Paid once. Not a subscription.'));
+    }
+    let steps = null;
+    if (kind === 'start') {
+      steps = el('ol', 'buy-steps');
+      [
+        ['Today', 'Every feature, free for ' + TRIAL_DAYS + ' days.'],
+        ['Day ' + TRIAL_DAYS, 'The free trial ends. Nothing is charged.'],
+        ['After that', AFTER_THAT],
+      ].forEach(([head, words]) => {
+        const li = el('li');
+        li.append(el('strong', '', head), el('span', '', words));
+        steps.appendChild(li);
+      });
+    }
+    const main = el('button', 'buy-main', kind === 'start' ? 'Start Free Trial' : price ? 'Buy for ' + price : 'Buy ' + APP_NAME);
+    main.type = 'button';
+    main.disabled = licBusy;
+    main.onclick = () => (kind === 'start' ? startTrial() : buyUnlock(msgLine));
+    const small = kind === 'start' ? el('p', 'buy-small', 'Nothing is charged automatically.') : null;
+    const restore = el('button', 'buy-restore', 'Restore Purchases');
+    restore.type = 'button';
+    restore.onclick = () => restoreUnlock(msgLine);
+    const msg = el('p', 'buy-msg');
+    msg.setAttribute('aria-live', 'polite');
+
+    const left = el('div', 'buy-mac-left');
+    left.append(icon, title, line, benefits);
+    const right = el('div', 'buy-mac-right');
+    right.append(...[priceBox, steps, main, small, restore, msg].filter(Boolean));
+    const pair = el('div', 'buy-mac');
+    pair.append(left, right);
+
+    page.classList.add('mac');
+    page.replaceChildren();
+    if (kind === 'offer') {
+      const close = el('button', 'buy-close');
+      close.type = 'button';
+      close.title = 'Not Now';
+      close.setAttribute('aria-label', 'Not Now');
+      close.innerHTML = CROSS;
+      close.onclick = closeBuyPage;
+      page.appendChild(close);
+    }
+    page.appendChild(pair);
+    page.hidden = false;
+    byId('trialBar').hidden = true;
+  }
+
+  function closeBuyPage() {
+    const page = byId('buyPage');
+    screen = '';
+    page.hidden = true;
+    page.replaceChildren();
+    computeAccessAndUI();
+  }
+
+  // The trial bar's "Buy Format Reaper" while the store is silent: the page
+  // as an offer, with a way out. It asks the store again first.
+  async function openOffer() {
+    showBuyPage('offer');
+    if (licPreview) return;
+    await refreshStore();
+    if (screen === 'offer') showBuyPage('offer');
+    computeAccessAndUI();
+  }
+
+  async function startTrial() {
+    if (licBusy) return;
+    licBusy = true;
+    const line = msgLine();
+    const btn = document.querySelector('#buyPage .buy-main');
+    if (btn) btn.disabled = true;
+    try {
+      if (licPreview) trialStartMs = Date.now();
+      else { await invoke('iap_start_trial'); await refreshStore(); }
+      computeAccessAndUI();
+    } catch (e) {
+      if (isUserCancel(e)) note(line, CANCEL_NOTE);
+      else error(line, friendlyStoreError(e));
+    } finally {
+      licBusy = false;
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
+  }
+
+  async function buyUnlock(lineFn) {
+    if (licBusy) return;
+    licBusy = true;
+    const line = lineFn ? lineFn() : null;
+    const btn = lineFn ? document.querySelector('#buyPage .buy-main') : byId('trialBuy');
+    if (btn) btn.disabled = true;
+    try {
+      if (licPreview) owned = true;
+      else { await invoke('iap_buy'); await refreshStore(); }
+      computeAccessAndUI();
+    } catch (e) {
+      if (isUserCancel(e)) note(line, CANCEL_NOTE);
+      else error(line, friendlyStoreError(e));
+    } finally {
+      licBusy = false;
+      if (btn && btn.isConnected) btn.disabled = false;
+    }
+  }
+
+  // Settings passes no message line, so its answer comes in the alert.
+  async function restoreUnlock(lineFn) {
+    if (licBusy) return;
+    licBusy = true;
+    const line = lineFn ? lineFn() : null;
+    try {
+      if (!licPreview) {
+        await invoke('iap_restore');
+        const s = await invoke('iap_status');
+        // Never read "owned" from the local copy: only a store answer counts.
+        if (!s || !s.storeReady) { error(line, STORE_UNREACHABLE); return; }
+        applyStatus(s);
+      }
+      // Redraw first: it may close the page the message would go on.
+      computeAccessAndUI();
+      const after = lineFn && screen ? msgLine() : null;
+      note(after, owned ? 'Purchase restored.' : NOTHING_FOUND);
+    } catch (e) {
+      if (isUserCancel(e)) note(line, CANCEL_NOTE);
+      else error(line, friendlyStoreError(e));
+    } finally {
+      licBusy = false;
+    }
+  }
+
+  // Esc closes the offer; the start page and the paywall have no way out.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && screen === 'offer' && byId('alertScrim').hidden) closeBuyPage();
+  });
+  byId('macRestore').onclick = () => restoreUnlock(null);
+
+  // The preview switch, read only in a development build: localStorage
+  // "fr_dev_license" = "start", "trial", "expired", "owned" or "silent",
+  // with ":noprice" after it for the wording with no price, then reload.
+  async function devPreviewFlag() {
+    if (!(await invoke('dev_build').catch(() => false))) return '';
+    try { return localStorage.getItem('fr_dev_license') || ''; } catch { return ''; }
+  }
+
+  async function initLicensing() {
+    try { storeBuild = await invoke('store_build'); } catch {}
+    if (!storeBuild) return;
+    byId('macPurchase').hidden = false;
+    const flag = await devPreviewFlag();
+    if (flag) {
+      const [mode, price] = flag.split(':');
+      licPreview = true;
+      storeLive = mode !== 'silent';
+      unlockPrice = price === 'noprice' ? '' : '6,99 €';
+      owned = mode === 'owned';
+      trialStartMs = mode === 'trial' ? Date.now() - 2 * DAY_MS : mode === 'expired' ? Date.now() - 8 * DAY_MS : 0;
+      computeAccessAndUI();
+      return;
+    }
+    await refreshStore();
+    computeAccessAndUI();
+    // The page sees the trial end the moment it does, and a purchase made on
+    // another Mac opens this one when the app comes back to the front.
+    setInterval(computeAccessAndUI, 60000);
+    document.addEventListener('visibilitychange', async () => {
+      if (document.hidden || owned) return;
+      await refreshStore();
+      computeAccessAndUI();
+    });
+  }
+  // A conversion refused because the trial ran out brings the page up.
+  window.frLicenseCheck = async () => { if (!licPreview) await refreshStore(); computeAccessAndUI(); };
+  initLicensing();
+})();

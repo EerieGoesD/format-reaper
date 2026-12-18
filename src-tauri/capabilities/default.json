@@ -1,7 +1,9 @@
 {
   "identifier": "default",
   "description": "Default capabilities for Format Reaper",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "dialog:default",
@@ -9,6 +11,7 @@
     "dialog:allow-save",
     "shell:default",
     "shell:allow-open",
-    "opener:allow-open-url"
+    "opener:allow-open-url",
+    "core:window:allow-set-theme"
   ]
 }

@@ -20,6 +20,14 @@ Image, audio and video format converter. Powered by FFmpeg. Windows, macOS, Linu
 
 [FFmpeg](https://ffmpeg.org/) and `ffprobe` must be on PATH. Format Reaper does not bundle FFmpeg.
 
+The Mac App Store version carries its own FFmpeg (LGPL 2.1, both Intel and Apple
+chips). To make it and the store package:
+
+    scripts/mac-ffmpeg/build.sh <folder with the source tarballs>   # vendor/ffmpeg/mac/
+    scripts/build-mas.sh                                             # the signed .pkg
+
+The source tarballs are the ones `scripts/android-ffmpeg/sources.txt` lists.
+
 ## Links
 
 Made by [EERIE](https://eeriegoesd.com) - [Support This Project](https://buymeacoffee.com/eeriegoesd) - [Report Issue](https://github.com/EerieGoesD/format-reaper/issues/new?template=bug-report.md) - [Suggest Feature](https://github.com/EerieGoesD/format-reaper/issues/new?template=suggest-feature.md)

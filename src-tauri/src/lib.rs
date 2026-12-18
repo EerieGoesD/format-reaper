@@ -3,6 +3,8 @@ mod android_files;
 mod commands;
 mod converter;
 mod licensing;
+#[cfg(target_os = "macos")]
+mod mac;
 
 use converter::ConversionManager;
 
@@ -11,6 +13,15 @@ use converter::ConversionManager;
 pub(crate) fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
     use tauri::Manager;
     let dir = app.path().app_local_data_dir().expect("no app data folder").join("files");
+    std::fs::create_dir_all(&dir).ok();
+    dir
+}
+
+/// The app's own files on the Mac (the purchase cache), inside its sandbox.
+#[cfg(target_os = "macos")]
+pub(crate) fn data_dir(app: &tauri::AppHandle) -> std::path::PathBuf {
+    use tauri::Manager;
+    let dir = app.path().app_local_data_dir().expect("no app data folder");
     std::fs::create_dir_all(&dir).ok();
     dir
 }
@@ -41,7 +52,7 @@ fn set_window_theme(webview: tauri::Webview, theme: String) -> Result<(), String
         .map_err(|e| e.to_string())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
 #[tauri::command]
 fn set_window_theme(theme: String) -> Result<(), String> {
     let _ = theme;
@@ -74,9 +85,14 @@ pub fn run() {
     {
         builder = builder.plugin(android_files::init());
     }
-    #[cfg(all(target_os = "android", not(huawei)))]
+    #[cfg(any(target_os = "macos", all(target_os = "android", not(huawei))))]
     {
         builder = builder.plugin(tauri_plugin_iap::init());
+    }
+    // The Mac: the window opens where and as big as it was left.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
     }
     // The AppGallery build: HUAWEI IAP in place of Google Play's.
     #[cfg(all(target_os = "android", huawei))]
@@ -85,6 +101,8 @@ pub fn run() {
     }
     builder
         .setup(|#[allow(unused_variables)] app| {
+            #[cfg(target_os = "macos")]
+            mac::restore_folders(app.handle());
             #[cfg(target_os = "android")]
             {
                 android_files::clean_cache(app.handle());
@@ -119,8 +137,18 @@ pub fn run() {
             commands::open_with_default_app,
             platform,
             open_url,
+            #[cfg(not(target_os = "macos"))]
             set_window_theme,
+            #[cfg(target_os = "macos")]
+            mac::set_window_theme,
+            #[cfg(target_os = "macos")]
+            mac::usage,
+            #[cfg(target_os = "macos")]
+            mac::cache_size,
+            #[cfg(target_os = "macos")]
+            mac::remember_folder,
             licensing::store_build,
+            licensing::dev_build,
             licensing::iap_status,
             licensing::iap_price,
             licensing::iap_start_trial,
@@ -144,12 +172,20 @@ pub fn run() {
 fn use_bundled_ffmpeg() {
     let Ok(exe) = std::env::current_exe() else { return };
     let Some(dir) = exe.parent() else { return };
-    let ff = dir.join("ffmpeg");
+    // The Mac App Store version has ffmpeg and ffprobe beside the app's own
+    // program in Contents/MacOS (scripts/mac-ffmpeg, scripts/build-mas.sh).
+    let ff = if cfg!(target_os = "macos") { dir.to_path_buf() } else { dir.join("ffmpeg") };
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
     if !ff.join(name).is_file() {
         return;
     }
     let sep = if cfg!(windows) { ";" } else { ":" };
     let old = std::env::var("PATH").unwrap_or_default();
+    // The Mac App Store version always runs its own: it is the one signed to
+    // run inside the app's sandbox.
+    if cfg!(target_os = "macos") {
+        std::env::set_var("PATH", format!("{}{}{}", ff.display(), sep, old));
+        return;
+    }
     std::env::set_var("PATH", format!("{}{}{}", old, sep, ff.display()));
 }
